@@ -25,6 +25,13 @@ import type { Mode, Source, ThemeEntry } from "./catalog";
 import { invoke } from "@tauri-apps/api/core";
 import { warmthToKelvin } from "./engine";
 import {
+  deltaDirection,
+  explainNow,
+  freshness,
+  freshnessText,
+  shouldPulse,
+} from "./explain";
+import {
   FREE_MAX_PROFILES,
   MAX_PROFILES,
   applySettings,
@@ -795,6 +802,19 @@ const VERDICT_LABEL: Record<string, string> = {
 
 let auditSignature = "";
 
+/** Hero'da gösterilen son parlaklık; animasyon yönü ve nabız kararı için. */
+let prevBrightShown: number | null = null;
+
+/**
+ * İlk tur tamamlandı mı?
+ *
+ * `S.lastAppliedBright` açılışta 0'dır (henüz okunmadı), sonra gerçek değer
+ * gelir. Bu 0→28 geçişi "parlaklık değişti" gibi görünüp açılışta nabız
+ * attırıyor ve rakamı boşuna kaydırıyordu. Animasyon yalnız ilk karar
+ * geldikten sonra anlamlı.
+ */
+let heroSettled = false;
+
 export function renderAudit(): void {
   // stabilite: veri değişmedikçe listeyi yeniden kurma — odak/kaydırma kaybı.
   const next = JSON.stringify(S.audits);
@@ -1276,25 +1296,115 @@ function effMode(): Mode {
 }
 
 function renderHero(): void {
-  const bright = `%${S.lastAppliedBright}`;
-  const target = S.targetPct !== null ? `%${S.targetPct}` : "-";
-  el("st-bright").textContent = bright;
-  el("st-bright").title = `şu an ${bright} • ulaşmak istenen ${target}`;
-  // #sub-bright gizli ve artık yazılmıyor (v2.4, inceleme #13): bilgi #hero-sub'ta.
-  // duzeltme v2.2: #hero-target ve #next-change SİLİNDİ — hedef + sonraki
-  // değişim saati tek satırda #hero-sub'a birleşir.
-  const parts: string[] = [`Ulaşılmak istenen ${target}`];
+  const bright = S.lastAppliedBright;
+  const target = S.targetPct;
+  const brightText = `%${bright}`;
+
+  // Rakam kayması: yalnız değer GERÇEKTEN değiştiyse eski değerden yeniye
+  // kayar. İlk render'da animasyon yok (prevBrightShown null).
+  const numbered = el("st-bright");
+  if (numbered.textContent !== brightText) {
+    // İlk karar gelmeden (targetPct null) animasyon yok: 0→28 geçişi gerçek
+    // bir değişim değil, açılış artığı.
+    const animate = heroSettled;
+    const dir = deltaDirection(prevBrightShown, bright);
+    const pulse = shouldPulse(prevBrightShown, bright);
+    numbered.textContent = brightText;
+    if (animate && animationsOn() && dir !== "flat") {
+      numbered.classList.remove("num-up", "num-down");
+      // Aynı sınıf art arda eklenirse tarayıcı animasyonu yeniden başlatmaz;
+      // reflow ile sıfırla.
+      void numbered.offsetWidth;
+      numbered.classList.add(dir === "up" ? "num-up" : "num-down");
+    }
+    if (animate && pulse && animationsOn()) pulseHero();
+    prevBrightShown = bright;
+  }
+  if (S.targetPct !== null) heroSettled = true;
+  numbered.title = `Şu an ${brightText} · ulaşılmak istenen ${target !== null ? `%${target}` : "-"}`;
+
+  el("hero-sub").textContent = heroSubText(target);
+  el("mode-pill").textContent = MODE_LABEL[effMode()];
+  el("why-line").textContent = whyText();
+  setDot("dot-bright", S.freezeReason || S.locked || pausedNow() ? "warn" : "accent");
+  renderExplain();
+  renderHeroCurve();
+}
+
+/**
+ * "Şu an ne oluyor" cümlesi + ölçüm tazeliği.
+ *
+ * Cümlenin kendisi `explain.ts` içinde (saf, testli); burada yalnız DOM'a
+ * yazılıyor. Tazelik `S.lastCam.at` — kullanıcıya "ışık ne zaman ölçüldü"
+ * bilgisi lazım (kamera aralığı 5 dakikaya çıkabilir).
+ */
+function renderExplain(): void {
+  const line = document.getElementById("explain-line");
+  if (!line) return;
+
+  const now = new Date();
+  const pausedInMin =
+    S.pauseUntil !== null ? Math.ceil((S.pauseUntil - Date.now()) / 60_000) : null;
+
+  line.textContent = explainNow({
+    locked: S.locked,
+    paused: pausedNow(),
+    pausedInMin,
+    freezeReason: S.freezeReason,
+    bound: S.boundName,
+    hdrOn: S.hdrOn,
+    warmMode: S.warmMode,
+    level: S.lastCam ? S.lastCam.level : null,
+    tone: S.lastCam ? S.lastCam.tone : null,
+    hour: now.getHours(),
+    minute: now.getMinutes(),
+    target: S.targetPct,
+    applied: S.lastAppliedBright,
+  });
+
+  const fresh = document.getElementById("fresh-line");
+  const dot = document.getElementById("dot-fresh");
+  const lastAt = S.lastCam ? S.lastCam.at : null;
+  const state = freshness(lastAt, Date.now());
+  if (fresh) {
+    fresh.textContent = freshnessText(lastAt, Date.now());
+    fresh.classList.toggle("stale", state === "stale");
+    fresh.title =
+      state === "stale"
+        ? "Ölçüm 90 saniyeden eski — kamera meşgul olabilir"
+        : "Son ışık ölçümü";
+  }
+  if (dot) {
+    dot.classList.toggle("fresh", state === "fresh");
+    dot.classList.toggle("stale", state === "stale");
+  }
+}
+
+/** Hero nabzı: parlaklık gerçekten değiştiğinde tek kez. */
+function pulseHero(): void {
+  const hero = document.getElementById("hero-status");
+  if (!hero) return;
+  hero.classList.remove("pulse");
+  void hero.offsetWidth;
+  hero.classList.add("pulse");
+  window.setTimeout(() => hero.classList.remove("pulse"), 800);
+}
+
+/** Hareket ayarı kapalıysa ve reduced-motion varsa hiçbir animasyon yok. */
+function animationsOn(): boolean {
+  return S.animations && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Hero alt satırı: hedef + sonraki değişim + kısıtlar. */
+function heroSubText(target: number | null): string {
+  const parts: string[] = [`Hedef ${target !== null ? `%${target}` : "-"}`];
   if (S.warmMode === "auto") {
     const at = nextWarmthChange();
     if (at) parts.push(`${hhmm(at)}'da değişecek`);
   }
   if (S.lowPower) parts.push("pil modu");
   if (S.readingMode) parts.push("okuma profili");
-  el("hero-sub").textContent = parts.join(" · ");
-  el("mode-pill").textContent = MODE_LABEL[effMode()];
-  el("why-line").textContent = whyText();
-  setDot("dot-bright", S.freezeReason || S.locked || pausedNow() ? "warn" : "accent");
-  renderHeroCurve();
+  return parts.join(" · ");
 }
 
 /**
@@ -1378,12 +1488,12 @@ function renderCards(): void {
   el("st-theme").title = noTheme ? "İlk ölçümden sonra tema uygulanır" : `${themeName} (${themeMode ?? "-"})`;
   el("sub-theme").textContent = noTheme
     ? "ilk ölçümde seçilir"
-    : `biçim: ${themeMode ?? "-"}` + (S.pendingKey ? " • değişecek (ikinci ölçüm bekleniyor)" : "");
+    : `biçim: ${themeMode ?? "-"}` + (S.pendingKey ? " · onay bekliyor (2. ölçüm)" : "");
   setDot("dot-theme", S.risk ? "bad" : S.pendingKey ? "warn" : "accent");
 
   const frozen = S.freezeReason;
   el("st-frozen").textContent = frozen
-    ? "Ayar yapılmıyor"
+    ? "Dokunmuyor"
     : S.locked
       ? "Kilitli"
       : pausedNow()
@@ -1823,7 +1933,7 @@ function humanizeTick(f: ParsedTick, prev: ParsedTick | null): string | null {
     return "tema otomatik seçimde uygulanmadı — okunaksız";
   }
   if (note.startsWith("bekliyor")) {
-    return "tema değişecek (ikinci ölçüm bekleniyor)";
+    return "tema değişecek · onay bekliyor (2. ölçüm)";
   }
   if (note === "pil modu") {
     return "pil modunda ayar kısıldı";

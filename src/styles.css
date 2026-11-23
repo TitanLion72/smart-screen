@@ -648,14 +648,166 @@ html[data-template="sahne"].webgl-on .hero-glass {
 
 .hero-body {
   position: relative;
-  /* v2.4.2: metin | eğri yan yana. Dikey yığında hero 383px yer kaplıyor,
-     740px pencerede alt sıralar ekranın dışında kalıyordu. */
+  /* v2.4.2: metin | eğri yan yana.
+     v3.7: `align-items: end` içeriği alta yaslıyordu; hero 446px, içerik
+     182px → üstte ~250px ölü alan. Artık ortalı. */
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 0.95fr);
-  align-items: end;
-  gap: var(--sp-6);
+  align-items: center;
+  gap: var(--sp-4) var(--sp-6);
   padding: var(--sp-5) var(--sp-6);
   min-height: 0;
+}
+
+/* "Şu an ne oluyor" satırı: iki kolonun altında tam genişlik.
+   Hero satırı `min(40vh, 360px)` ile sınırlı (monitör kartıyla hizalı).
+   Kısa pencerede (730-740px yükseklik) bu satır + tam genişlik eğri
+   sığmıyordu: hero içeriği kabından 5-80px taşıyordu. Kısa pencerede
+   satır tek satıra sıkışır, çok kısa pencerede gizlenir — taşma yerine
+   kademeli vazgeçiş. */
+.hero-explain {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  min-width: 0;
+  align-self: start;
+}
+
+/* Kısa pencere: dolguyu ve yazı boyutunu kıs. */
+@media (max-height: 900px) {
+  .hero-explain {
+    padding-top: var(--sp-2);
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
+  .hero-explain #explain-line {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .explain-fresh {
+    font-size: 11px;
+  }
+}
+
+/* Çok kısa pencerede hero-why gizlenir, hero-explain KALIR: aynı bilgiyi
+   ("otomatik çalışıyor", "kilitli"...) iki yerde tutmak taşma demekti.
+   Tekrarı at, bilgiyi koru. */
+@media (max-height: 760px) {
+  .hero-why {
+    display: none;
+  }
+}
+
+/* Kısa pencerede eğri de küçülür. `templates.css` SONRA yüklendiği için
+   oradaki bento/sahne eğri kuralları bu dosyayı ezer; bu yüzden asıl kural
+   orada (dosya sonundaki "v3.7 kısa pencere" bloğu). Burada yalnız
+   sözleşmenin görünür kalması için not var. */
+
+/* Eğri geniş ekranda alt satıra iner: iki kolonun altında tam genişlik.
+   Önceden sağ kolondaydı ve sol tarafta metinle arasında büyük boşluk
+   kalıyordu. */
+@media (min-width: 1200px) {
+  .hero-curve-side {
+    grid-column: 1 / -1;
+    align-self: stretch;
+  }
+
+  .hero-curve-side #hero-curve {
+    width: 100%;
+    height: clamp(88px, 11vh, 120px);
+  }
+}
+
+.hero-explain #explain-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.explain-fresh {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* Ölçüm 90 sn'den eskiyse: sayaç amber. Bilgi, süs değil. */
+.explain-fresh.stale {
+  color: var(--warning);
+}
+
+#dot-fresh {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--text-4);
+  transition: background-color 200ms linear;
+}
+
+#dot-fresh.fresh {
+  background: var(--success);
+}
+
+#dot-fresh.stale {
+  background: var(--warning);
+}
+
+/* Parlaklık gerçekten değiştiğinde hero bir kez nabız atar: "az önce bir
+   şey oldu". Her turda değil — tur gürültü, değişim bilgi. */
+@keyframes hero-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--accent-ring);
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+
+.hero.pulse {
+  animation: hero-pulse 700ms ease-out 1;
+}
+
+/* Rakam kayması: eski değerden yeniye. Yön sınıfı panels yazar. */
+@keyframes num-up {
+  from {
+    transform: translateY(6px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes num-down {
+  from {
+    transform: translateY(-6px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+#st-bright.num-up {
+  animation: num-up 280ms ease-out 1;
+}
+
+#st-bright.num-down {
+  animation: num-down 280ms ease-out 1;
 }
 
 .hero-text {

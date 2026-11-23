@@ -491,7 +491,7 @@ async function run() {
     // v2.2: #hero-target ve #next-change SILINDI — tek satir #hero-sub'ta.
     const heroSub = await text(page, "#hero-sub");
     check(
-      /^Ulaşılmak istenen %\d+/.test(heroSub),
+      /^Hedef %\d+/.test(heroSub),
       "hero",
       `hero-sub hedef satiri dolmadi: "${heroSub}"`,
     );
@@ -502,7 +502,7 @@ async function run() {
     // v2.4: #sub-bright artık yazılmıyor (gizli, bilgi #hero-sub'ta birleşti).
     check(await page.locator("#sub-bright").isHidden(), "hero", "sub-bright hidden gelmedi");
     const heroSubText = await text(page, "#hero-sub");
-    check(heroSubText.includes("Ulaşılmak istenen"), "hero", `hero-sub hedef metni yok: "${heroSubText}"`);
+    check(heroSubText.includes("Hedef %"), "hero", `hero-sub hedef metni yok: "${heroSubText}"`);
     const clock = await text(page, "#clock");
     check(/^\d{2}:\d{2}$/.test(clock), "hero", `clock canli saat gostermedi: "${clock}"`);
     for (const id of ["st-light", "st-theme", "st-frozen"]) {

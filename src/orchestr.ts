@@ -601,6 +601,13 @@ function toneTr(tone: string): string {
   return TONE_TR[tone] ?? tone;
 }
 
+/** Saat:dkika → "21:04" (her zaman iki hane; jargon metinlerinde kullanılır). */
+function hhmm(hour: number, minute: number): string {
+  const h = Number.isFinite(hour) ? ((Math.trunc(hour) % 24) + 24) % 24 : 0;
+  const m = Number.isFinite(minute) ? ((Math.trunc(minute) % 60) + 60) % 60 : 0;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
 export function activeProfile(): Profile | null {
   return S.profiles.find((p) => p.id === S.activeId) ?? null;
 }
@@ -1898,19 +1905,19 @@ async function runTick(reason: string): Promise<void> {
         S.light = {
           text:
             effMode === "auto" && cam
-              ? `zaman + ${levelTr(cam.level)}/${toneTr(cam.tone)}`
+              ? `saat ${hhmm(hour, minute)} · ışık ${levelTr(cam.level)} · ton ${toneTr(cam.tone)}`
               : "zaman",
           title: cam
-            ? `zaman + ışık: ${levelTr(cam.level)}/${toneTr(cam.tone)} (ölçüm ${cam.lum.toFixed(0)})`
-            : `${SOURCE_LABEL[effSource]} • ${hour}:${String(minute).padStart(2, "0")}`,
-          sub: `${hour}:${String(minute).padStart(2, "0")} • ışık varsayımı: ${SOURCE_LABEL[effSource]}`,
+            ? `saat ${hhmm(hour, minute)} · ışık ${levelTr(cam.level)} · ton ${toneTr(cam.tone)} (ölçüm ${cam.lum.toFixed(0)})`
+            : `${SOURCE_LABEL[effSource]} · saat ${hhmm(hour, minute)}`,
+          sub: `ışık varsayımı: ${SOURCE_LABEL[effSource]}`,
           dot: "accent",
         };
       } else {
         S.light = {
-          text: SOURCE_LABEL[effSource],
-          title: `${SOURCE_LABEL[effSource]} • ${hour}:${String(minute).padStart(2, "0")}`,
-          sub: `${hour}:${String(minute).padStart(2, "0")} • ışık varsayımı: ${SOURCE_LABEL[effSource]}`,
+          text: `${SOURCE_LABEL[effSource]} · saat ${hhmm(hour, minute)}`,
+          title: `${SOURCE_LABEL[effSource]} · saat ${hhmm(hour, minute)}`,
+          sub: `ışık varsayımı: ${SOURCE_LABEL[effSource]}`,
           dot: "accent",
         };
       }

@@ -307,6 +307,14 @@ body::after {
   flex: 1;
 }
 
+/* v3.7: "şu an ne oluyor" satırı dergi şablonunda 1040×740 bütçesini 90px
+   aşıyordu (dergi hero'su 396px, içerik 427px). Dergi zaten hero-sub ve
+   hero-why ile aynı bilgiyi taşıyor; bu satır orada tekrar. Gizle — bilgi
+   kaybı yok, yalnız bu şablonda çift yazım yok. Diğer üç şablonda görünür. */
+[data-template="dergi"] .hero-explain {
+  display: none;
+}
+
 [data-template="dergi"] .hero-sub {
   font-family: var(--display-font);
   font-size: 16px;
@@ -657,18 +665,35 @@ body::after {
    kaynak sırası kazanır (v2.6.1'de bir kez ters düştü, rakam büyümedi). */
 @media (min-width: 1200px) {
   [data-template="bento"] .hero-body {
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 0.85fr);
-    align-content: stretch;
-    align-items: center;
-    gap: var(--sp-6);
-  }
-
-  [data-template="bento"] .hero-curve-side {
-    align-self: center;
+    /* v3.7: hero satırı `min(40vh,360px)` ile sınırlı. Eski hâlde eğri sağ
+       kolonda duruyor, altında kocaman ölü alan kalıyordu. Artık metin ve
+       açıklama üstte iki kolon, eğri ALTTA tam genişlik — hero'nun bütün
+       yüksekliği gerçek bilgiyle dolar. */
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+    gap: var(--sp-3);
+    padding-bottom: var(--sp-4);
   }
 
   [data-template="bento"] .hero-text {
     gap: var(--sp-2);
+  }
+
+  [data-template="bento"] .hero-explain {
+    grid-column: 1 / -1;
+    margin-top: var(--sp-2);
+  }
+
+  [data-template="bento"] .hero-curve-side {
+    grid-column: 1 / -1;
+    align-self: stretch;
+    min-width: 0;
+  }
+
+  [data-template="bento"] .hero-curve-side #hero-curve {
+    width: 100%;
+    height: clamp(84px, 10vh, 112px);
   }
 
   [data-template="bento"] .hero-sub,
@@ -1372,5 +1397,40 @@ body::after {
   /* Mozaikte hero rakamı karo boyutundan beslenir. */
   [data-template="bento"] #page-panel .hero-num {
     font-size: clamp(56px, 7vw, 128px);
+  }
+}
+
+/* ===== v3.7: KISA PENCERE (<=760px yukseklik) =====================
+   Hero satiri `min(40vh, 360px)` ile sinirli. Yeni "su an ne oluyor"
+   satiri + tam genislik egri 730-740px pencerede sigmiyordu: hero icerigi
+   kabindan tasip komsu kartin ustune biniyordu.
+
+   Bu blok styles.css'te OLAMAZ: bu dosya sonra yukleniyor, buradaki
+   bento/sahne egri kurallari ozgulluk esitliginde kaynak sirasiyla kazanir.
+
+   OLCUM (sahne 1040x740): hero 296px, icerik 339px -> 43px tasma.
+   Bilesenler: metin 151 - explain 26 - egri kabi 94 - dolgu+aralik 64.
+   Kisa pencerede explain gizlenir (-26), egri kabi yalniz cizgiye iner ve
+   tik/lejant atilir (-42). Toplam -68 -> tasma kapanir, pay kalir.
+   Bilgi kaybi yok: hero-sub "Hedef %x" ve hero-why nedeni soyluyor. */
+@media (max-height: 760px) {
+  .hero-curve-side #hero-curve,
+  [data-template="bento"] .hero-curve-side #hero-curve,
+  [data-template="sahne"] .hero-curve-side #hero-curve,
+  [data-template="konsol"] .hero-curve-side #hero-curve {
+    height: 56px;
+  }
+
+  .hero-curve-side .hc-ticks,
+  .hero-curve-side .hero-legend {
+    display: none;
+  }
+
+  [data-template="bento"] .hero-curve-side {
+    margin-top: 0;
+  }
+
+  .hero-explain {
+    display: none;
   }
 }
