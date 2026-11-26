@@ -1,4 +1,4 @@
-# HANDOFF - smart-screen (güncel: v3.8.0, 2026-11-27)
+# HANDOFF - smart-screen (güncel: v3.8.1, 2026-11-27)
 
 ## ⚠️ KURAL (2026-10-26, acı deneyimle): ARAYÜZ GÖRMEDEN YAYIN YOK
 
@@ -418,7 +418,20 @@ devam etti; canlı test **eski exe** ile koştu. Kural: kurulum sonrası
 **Kapılar:** 62 frontend (+10 signals, +1 eventAllowed) · 334 Rust (+3
 debounce) · `qa/run.mjs` PASS · 4 audit PASS · clippy/fmt temiz.
 
-## Güncel durum: v3.8.0
+**Ders 6 — "bekleyen değişim" kaybolmamalı.** v3.8.1'de kullanıcı tam ekran
+geçişinin kaçtığını bildirdi. Kök sebep: gözcü `lastSignal = next` satırını
+kapıdan **önce** çalıştırıyordu; kapı reddedince değişim kaydedilmiş oluyor,
+bir daha karşılaştırılmıyordu. Çözüm `watchStep()`: kapı kapalıysa durum
+**değişmez**, aynı değişim sonraki adımda yeniden görülür. Regresyon testi
+bunu kilitliyor. Kapı da 5 sn → 2,5 sn'ye indi (en kötü 6 sn → 3,5 sn).
+
+**Ders 7 — canlı test ortamı ön plan penceresi olmayabilir.** Bu oturumda
+`GetForegroundWindow` 0 döndü (ayrı masaüstü); `foreground_exe` null olduğu
+için yedek gözcü kör kalır, kanca çalışmaya devam eder. Bu bir ürün sınırı
+değil ortam koşulu, ama canlı ölçüm yaparken önce `foreground_exe`'nin
+dolduğunu doğrula.
+
+## Güncel durum: v3.8.1
 
 `ROADMAP.md`'teki dokuz adımın hepsi kapalı, son yayın **v3.1.0**. Aşağısı tur
 tur tarihsel kayıttır (en yeniden en eskiye). **0.6.0 ve öncesine ait "Kalan" /

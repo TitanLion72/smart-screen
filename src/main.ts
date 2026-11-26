@@ -21,7 +21,7 @@ import * as O from "./orchestr";
 import * as P from "./panels";
 import { initScene } from "./scene";
 import { getSetting, setSetting } from "./store";
-import { POLL_MS, eventAllowed, idleBucket, signalChanged } from "./signals";
+import { POLL_MS, eventAllowed, idleBucket, watchStep } from "./signals";
 import type { Signal } from "./signals";
 import { toast } from "./toast";
 import { PURCHASE_URL, DESIGN_THEMES } from "./catalog";
@@ -602,13 +602,18 @@ window.addEventListener("DOMContentLoaded", () => {
         // aynı sinyali kullanıyor).
         locked: (exe ?? "").toLowerCase() === "lockapp.exe",
       };
-      const changed = signalChanged(lastSignal, next);
-      lastSignal = next;
-      if (!changed) return;
-      // Ortak olay kapısı: kanca aynı değişimi 30 ms önce görmüş olabilir.
-      const now = Date.now();
-      if (!eventAllowed(lastEventTickMs, now)) return;
-      lastEventTickMs = now;
+      // v3.8.1: `watchStep` kapı reddederse değişimi BEKLETİR (kaybetmez).
+      // Eski kod `lastSignal = next` satırını kapıdan önce çalıştırıyordu:
+      // Alt-Tab tick'inden sonraki 5 sn içinde tam ekrana geçilirse o değişim
+      // bir daha asla denenmiyor, tam ekran ancak 60 sn'lik turda yakalanıyordu.
+      const step = watchStep(
+        { lastSignal, lastTickMs: lastEventTickMs },
+        next,
+        Date.now(),
+      );
+      lastSignal = step.state.lastSignal;
+      lastEventTickMs = step.state.lastTickMs;
+      if (!step.tick) return;
       void O.tick("olay");
       void O.refreshMonitorList();
     })();

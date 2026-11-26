@@ -16,8 +16,13 @@
 /** Gözcü aralığı. Üç Win32 çağrısı toplam <1 ms; 1 sn CPU'ya ~%0.1. */
 export const POLL_MS = 1000;
 
-/** Olay kaynaklı iki tick arası en az bu kadar (Alt-Tab fırtınası sınırı). */
-export const MIN_EVENT_GAP_MS = 5000;
+/** Olay kaynaklı iki tick arası en az bu kadar (Alt-Tab fırtınası sınırı).
+ *
+ * v3.8.1: 5 sn → 2,5 sn. Kullanıcı geri bildirimi: tam ekrana geçince
+ * parlaklık "gecikmeli" artıyordu. Gözcü zaten 1 sn'de bir bakıyor; kapı
+ * 5 sn olunca en kötü durum 1 + 5 = 6 sn gecikme oluyordu. 2,5 sn ile
+ * en kötü 3,5 sn — hâlâ fırtına koruması (5 hızlı Alt-Tab ≈ 1 sn). */
+export const MIN_EVENT_GAP_MS = 2500;
 
 export interface Signal {
   /** Ön plandaki süreç adı, küçük harf. Bilinmiyorsa null. */
@@ -63,9 +68,46 @@ export function eventAllowed(lastMs: number, nowMs: number): boolean {
   return delta >= MIN_EVENT_GAP_MS;
 }
 
+/** Gözcünün taşıdığı durum: son görülen sinyal + son olay tick'i. */
+export interface WatchState {
+  lastSignal: Signal | null;
+  lastTickMs: number;
+}
+
 /**
- * Anlamlı bir sinyal değişti mi?
+ * Gözcünün tek adımı (saf) — kapı reddederse **değişim kaybolmaz**.
  *
+ * CANLI HATA (v3.8.0): `main.ts` kapıyı `lastSignal = next` satırından
+ * SONRA uyguluyordu. Kullanıcı Alt-Tab yapıp hemen tam ekrana geçince
+ * (5 sn içinde) kapı reddediyor, ama `lastSignal` çoktan güncellendiği için
+ * o değişim bir daha ASLA denenmiyordu: tam ekran ancak bir sonraki 60 sn'lik
+ * turda yakalanıyordu ("algılamıyor, gecikmeli artıyor").
+ *
+ * Kural:
+ *   - ilk gözlem → yalnız kaydet, tick yok (açılış tick'i ayrıca var)
+ *   - değişim yok → tick yok
+ *   - değişim var + kapı açık → tick + kaydet
+ *   - değişim var + kapı kapalı → **kaydetme** (bekliyor); sonraki adımda
+ *     aynı değişim hâlâ görülür ve kapı açılınca uygulanır
+ */
+export function watchStep(
+  state: WatchState,
+  next: Signal,
+  nowMs: number,
+): { state: WatchState; tick: boolean } {
+  if (!signalChanged(state.lastSignal, next)) {
+    // Değişim yok (ya da ilk gözlem): sinyali tazele, tick atma.
+    return { state: { lastSignal: next, lastTickMs: state.lastTickMs }, tick: false };
+  }
+  if (!eventAllowed(state.lastTickMs, nowMs)) {
+    // Kapı kapalı: durumu DEĞİŞTİRME — değişim bekleyen olarak kalsın.
+    return { state, tick: false };
+  }
+  return { state: { lastSignal: next, lastTickMs: nowMs }, tick: true };
+}
+
+/**
+ * Anlamlı bir sinyal değişti mi? *
  * Nesne referansı DEĞİL, alanlar karşılaştırılır: her saniye yeni nesne
  * geliyor. İlk gözlem (`prev === null`) değişim sayılmaz — açılış tick'i
  * `main.ts`'te zaten var, ikinci bir tick gereksiz.

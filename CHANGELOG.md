@@ -15,6 +15,20 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) izler.
 
 _(henüz yayınlanmadı)_
 
+## [3.8.1] - 2026-11-27
+
+"Tam ekran geçişi artık kaçmıyor"
+
+### Fixed
+- **Tam ekran geçişi kaçabiliyordu.** Kullanıcı Alt-Tab yapıp hemen
+  (2,5 sn içinde) videoyu tam ekrana alınca parlaklık artmıyor, ancak bir
+  sonraki 60 saniyelik turda düzeliyordu. Sebep: sinyal gözcüsü değişimi
+  kapıya takılınca `lastSignal`'i yine de güncelliyordu, böylece o değişim
+  bir daha **hiç denenmiyordu**. Artık kapı reddederse değişim *bekliyor*
+  olarak kalır ve kapı açılınca uygulanır (`watchStep`, regresyon testli).
+- **Olay kapısı 5 sn → 2,5 sn.** En kötü durum gecikmesi 6 sn'den 3,5 sn'ye
+  indi; fırtına koruması korunuyor (5 hızlı Alt-Tab ≈ 1 sn → tek tick).
+
 ## [3.8.0] - 2026-11-27
 
 "Anlık tepki — 60 saniye beklemesi bitti"
