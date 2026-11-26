@@ -29,6 +29,7 @@ mod prefs;
 mod ps;
 mod stats;
 mod theme;
+mod watch;
 mod winstate;
 
 use std::sync::Mutex;
@@ -1085,6 +1086,20 @@ pub fn run() {
             // Tray hazır olduktan sonra global kısayolları kur; hata uygulamayı
             // düşürmez (kombinasyon başka uygulamada olabilir).
             register_brightness_shortcuts(app.handle());
+            // v3.8: olay tabanlı uyanma. Ön plan penceresi / oturum kilidi
+            // değişince 60 sn'lik turu beklemeden karar verilir. Kanca
+            // kurulamazsa uygulama düşmez; frontend'teki 1 sn'lik yedek
+            // gözcü devralır (src/signals.ts).
+            let up = watch::spawn(app.handle().clone());
+            if !up.foreground {
+                log_setup_error("olay kancası (ön plan)", "kurulamadı — yedek gözcü devrede");
+            }
+            if !up.session {
+                log_setup_error(
+                    "oturum kancası (kilit)",
+                    "kurulamadı — kilit yedek gözcüden",
+                );
+            }
             Ok(())
         })
         .on_window_event(|w, e| match e {

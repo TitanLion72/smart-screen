@@ -1,4 +1,4 @@
-# HANDOFF - smart-screen (güncel: v3.6.3, 2026-11-22)
+# HANDOFF - smart-screen (güncel: v3.8.0, 2026-11-27)
 
 ## ⚠️ KURAL (2026-10-26, acı deneyimle): ARAYÜZ GÖRMEDEN YAYIN YOK
 
@@ -384,7 +384,41 @@ estetik yasağı: eyebrow/mono/ALL-CAPS geri sızarsa FAIL) · `--smoke` yerelde
 **Yayın:** `gh-pages` tek commit (21 dosya), v1 dosyaları silindi; TR+EN 200,
 font ve kareler 200.
 
-## Güncel durum: v3.6.3
+## v3.8.0 turu - olay tabanlı uyanma (2026-11-27)
+
+**Şikâyet: "1 dk bekleme sinir bozucu."** Tur 60 saniyede bir koşuyordu;
+oyuna Alt-Tab atınca ilk dakika ekrana dokunmaya devam ediyordu. Ama bir
+turun **pahalı** kısmı kamera/WMI/DDC; kararı belirleyen sinyaller ucuz
+(`GetForegroundWindow` + `GetLastInputInfo`, <1 ms).
+
+**Ders 1 — "mümkün mü" sorusu mimariye bağlı.** Cevap önce ölçümle verildi:
+tick'te 64 invoke var ama kamera 5 dk önbellekli. Yani 1 sn'de bir ucuz
+sinyal kontrolü bedava; iş yalnız *ne zaman* koşacağını değiştirmekti.
+
+**Ders 2 — B, A'nın yerine geçmez.** `SetWinEventHook` yalnız ön plan
+penceresini bildirir; boşta eşiği, aynı pencerede tam ekran (oyunda
+Alt+Enter) ve monitör tak/çıkar için zamanlayıcı şart. Bu yüzden üç katman:
+kanca (30 ms) → gözcü (1 sn) → tur (60 sn). Hiçbiri tek başına kritik değil.
+
+**Ders 3 — "fırtına" gerçek bir hata.** 5 hızlı Alt-Tab canlı testte **2
+tick** üretti (2 sn arayla). Sebep: kanca ve gözcü ayrı `lastEventTick`
+tutuyordu, ikisi de "ilk olay" saydı. Çözüm: tek modül düzeyi sayaç +
+`eventAllowed()` (≥5 sn). Canlıda tekrarlandı: artık **1 tick**.
+
+**Ders 4 — canlı kanıt şart.** Birim testler yeşilken "olay çalışıyor"
+demek yetmezdi. Ölçüm: Alt-Tab 00:19:25 → log satırı → +0,3 sn. Önceki
+tur 00:19:19'daydı, sonraki 60 sn turu 00:20:19 olacaktı; yani satır
+**olay kaynaklı**.
+
+**Ders 5 — kopyalama kilidi sessiz tuzak.** Exe'yi kopyalarken
+`Copy-Item` "dosya açık" hatası verdi ama süreç yeni PID ile çalışmaya
+devam etti; canlı test **eski exe** ile koştu. Kural: kurulum sonrası
+`(Get-Item $dst).LastWriteTime` ile derleme zamanını karşılaştır.
+
+**Kapılar:** 62 frontend (+10 signals, +1 eventAllowed) · 334 Rust (+3
+debounce) · `qa/run.mjs` PASS · 4 audit PASS · clippy/fmt temiz.
+
+## Güncel durum: v3.8.0
 
 `ROADMAP.md`'teki dokuz adımın hepsi kapalı, son yayın **v3.1.0**. Aşağısı tur
 tur tarihsel kayıttır (en yeniden en eskiye). **0.6.0 ve öncesine ait "Kalan" /

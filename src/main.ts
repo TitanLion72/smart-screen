@@ -21,10 +21,22 @@ import * as O from "./orchestr";
 import * as P from "./panels";
 import { initScene } from "./scene";
 import { getSetting, setSetting } from "./store";
+import { POLL_MS, eventAllowed, idleBucket, signalChanged } from "./signals";
+import type { Signal } from "./signals";
 import { toast } from "./toast";
 import { PURCHASE_URL, DESIGN_THEMES } from "./catalog";
 
 const WATCH_MS = O.TICK_MS;
+
+/**
+ * Olay kaynaklı son tick zamanı. MODÜL düzeyinde: kanca (`ss:signal`) ve
+ * yedek gözcü (1 sn) aynı kapıyı paylaşır.
+ *
+ * Neden paylaşılıyor: ilk hâlde her ikisinin kendi sayacı vardı; kullanıcı
+ * hızlı 5 Alt-Tab yaptığında ikisi ayrı ayrı "ilk olay" sayıp iki tick
+ * koşuyordu (canlı testte 2 sn arayla). Tek sayaç bunu keser.
+ */
+let lastEventTickMs = 0;
 /** Canlı saat + gün şeridi imleci: tur dışında hafif tazeleme. */
 const CLOCK_MS = 30 * 1000;
 /** İlk güncelleme kontrolü açılıştan 10 sn sonra, sonra 24 saatte bir. */
@@ -275,6 +287,25 @@ function wireShortcuts(): void {
 
 function wireFlyoutBridge(): void {
   const mainWin = getCurrentWindow();
+
+  // v3.8: olay tabanlı uyanma — Win32 kancası (src-tauri/src/watch.rs) ön plan
+  // penceresi ya da oturum kilidi değişince `ss:signal` yayar. 60 sn'lik turu
+  // beklemeden karar verilir; oyuna Alt-Tab atınca dondurma anında devreye girer.
+  //
+  // Kilit/duraklatma sırasında da tick koşar: kilit KALKTIĞINDA parlaklık geri
+  // gelmeli. Yazmayı engelleyen kural karar yolunun kendisinde (orchestr).
+  void listen<{ kind?: string }>("ss:signal", () => {
+    const now = Date.now();
+    // Alt-Tab fırtınası: saniyede onlarca olay → en fazla 5 sn'de bir tick.
+    // Sayaç MODÜL düzeyinde: kanca ve yedek gözcü aynı kapıyı paylaşmalı,
+    // yoksa ikisi ayrı ayrı "ilk olay" sayıp iki tick koşar (canlı testte
+    // 5 Alt-Tab → 2 tick 2 sn arayla çıkmıştı).
+    if (!eventAllowed(lastEventTickMs, now)) return;
+    lastEventTickMs = now;
+    void O.tick("olay");
+    void O.refreshMonitorList();
+  });
+
   void listen<{ action: string; value?: number; arg?: string }>("ss:action", (ev) => {
     const action = ev.payload?.action;
     if (action === "measure") {
@@ -551,6 +582,37 @@ window.addEventListener("DOMContentLoaded", () => {
     void O.refreshMonitorList();
     void O.tick("izle");
   }, WATCH_MS);
+
+  // v3.8 yedek gözcü: kanca (watch.rs) çalışsa bile DURMAZ. Kanca sessizce
+  // ölürse (mesaj pompası bloklanır, politika engeller) ürün 60 saniyeye
+  // düşmesin. Üç çağrı toplam <1 ms; saniyede bir CPU'ya ~%0.1.
+  let lastSignal: Signal | null = null;
+  window.setInterval(() => {
+    void (async () => {
+      const [exe, full, idle] = await Promise.all([
+        invoke<string | null>("foreground_exe").catch(() => null),
+        invoke<boolean>("is_fullscreen").catch(() => false),
+        invoke<number>("idle_seconds").catch(() => 0),
+      ]);
+      const next: Signal = {
+        exe: exe ?? null,
+        fullscreen: full,
+        idleBucket: idleBucket(idle),
+        // Kilit ekranı ön planda `lockapp.exe` olarak görünür (orchestr de
+        // aynı sinyali kullanıyor).
+        locked: (exe ?? "").toLowerCase() === "lockapp.exe",
+      };
+      const changed = signalChanged(lastSignal, next);
+      lastSignal = next;
+      if (!changed) return;
+      // Ortak olay kapısı: kanca aynı değişimi 30 ms önce görmüş olabilir.
+      const now = Date.now();
+      if (!eventAllowed(lastEventTickMs, now)) return;
+      lastEventTickMs = now;
+      void O.tick("olay");
+      void O.refreshMonitorList();
+    })();
+  }, POLL_MS);
   window.setInterval(() => safeRender(), CLOCK_MS);
   window.addEventListener("focus", () => {
     void O.refreshMonitorList();

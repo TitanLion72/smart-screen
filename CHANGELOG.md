@@ -15,6 +15,26 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) izler.
 
 _(henüz yayınlanmadı)_
 
+## [3.8.0] - 2026-11-27
+
+"Anlık tepki — 60 saniye beklemesi bitti"
+
+### Added
+- **Olay tabanlı uyanma.** Karar artık dakikalık turu beklemiyor: ön plan
+  penceresi değişince (oyuna/videoya geçiş, kilit ekranı) **~30 ms** içinde
+  karar veriliyor. Üç katman birbirinin yedeği:
+  1. Win32 kancası (`SetWinEventHook` + WTS oturum bildirimi) — ~30 ms,
+  2. 1 saniyelik yedek gözcü (`src/signals.ts`) — kanca ölürse ≤1 sn,
+  3. mevcut 60 saniyelik tur — taban.
+- **Sinyal gözcüsü** (`src/signals.ts`, 10 test): exe / tam ekran / boşta
+  eşiği / kilit değişimini karşılaştırır. Boşta süresi 10 dk ve 30 dk
+  eşiklerinde "kova"ya indirgenir (her saniye tick tetiklemesin).
+
+### Fixed
+- **Alt-Tab fırtınasında çift tick.** Kanca ve yedek gözcü ayrı sayaçlar
+  kullanıyordu; 5 hızlı Alt-Tab iki tick üretiyordu (2 sn arayla). Artık tek
+  ortak kapı: olay tick'leri arası en az 5 sn (`eventAllowed`).
+
 ## [3.6.3] - 2026-11-22
 
 "Tanıtım sitesi yenilendi"
