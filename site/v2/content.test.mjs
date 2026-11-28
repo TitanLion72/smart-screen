@@ -33,10 +33,10 @@ test("dört durak, saatler sabit", () => {
   }
 });
 
-test("özellik 7, SSS 7, gerçek 6, dokunmaz 5", () => {
+test("özellik 8, SSS 7, gerçek 6, dokunmaz 5", () => {
   for (const lang of LANGS) {
     const c = CONTENT[lang];
-    assert.equal(c.features.items.length, 7);
+    assert.equal(c.features.items.length, 8);
     assert.equal(c.faq.items.length, 7);
     assert.equal(c.facts.rows.length, 6);
     assert.equal(c.bounds.untouch.length, 5);

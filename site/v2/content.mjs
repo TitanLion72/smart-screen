@@ -184,6 +184,10 @@ const tr = {
         body: "Şiddet 11 çapa noktasından hesaplanır. 23:00'te tepe %88, uygulanan %62.",
       },
       {
+        name: "Anlık tepki",
+        body: "Pencere değişince ya da ekran kilitlenince dakikalık turu beklemez; saniyeler içinde karar verir.",
+      },
+      {
         name: "Sıcak ton",
         body: "6500 K'den 3000 K'ye, 100 K adımlarla. Ekranı karartmadan renkleri kaydırır.",
       },
@@ -441,6 +445,10 @@ const en = {
       {
         name: "Day curve and night ceiling",
         body: "Strength is computed from 11 anchor points. The peak is 88% at 23:00; the cap applies 62%.",
+      },
+      {
+        name: "Instant response",
+        body: "Switch windows or lock the screen and it decides within seconds, instead of waiting for the minute tick.",
       },
       {
         name: "Warmth",

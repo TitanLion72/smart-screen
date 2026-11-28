@@ -188,9 +188,9 @@ function checkFiles() {
 
   if (count(tr, /<li class="stop/g) !== 4) fail("iskelet", "dört durak beklenir");
   if (count(tr, /<figure class="shot/g) !== 8) fail("iskelet", "sekiz kare beklenir");
-  if (count(tr, /<li class="feature">/g) !== 7) fail("iskelet", "yedi özellik beklenir");
+  if (count(tr, /<li class="feature">/g) !== 8) fail("iskelet", "sekiz özellik beklenir");
   if (count(tr, /<details class="qa">/g) !== 7) fail("iskelet", "yedi SSS beklenir");
-  ok("iskelet", "4 durak · 8 kare · 7 özellik · 7 SSS");
+  ok("iskelet", "4 durak · 8 kare · 8 özellik · 7 SSS");
 
   // Kontrast: AAA (spec §2, metin ≥7).
   let cBad = false;
