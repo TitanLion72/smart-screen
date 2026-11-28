@@ -15,6 +15,25 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) izler.
 
 _(henüz yayınlanmadı)_
 
+## [3.9.0] - 2026-11-29
+
+"Arayüz karakteri — şablon kromu gitti"
+
+### Changed
+- **Bölüm etiketleri artık cümle düzeninde.** Her kartta tekrarlanan
+  ALL-CAPS + geniş harf aralıklı + "—" çizgili mikro etiket (29 yerde) yapay
+  zekâ şablonu kromuydu; Linear/Raycast/Warp'ta karşılığı yok. Yerine sakin
+  12,5 px etiket geldi.
+- **Kart gölgeleri kaldırıldı.** Her kutuya aynı gölgeyi basmak "kart kiti"
+  izi veriyordu; yüzey artık neredeyse düz.
+- **Dock sekmesi zıplamıyor.** Aktif çipin -4 px kalkması ve ağır gölgesi
+  kaldırıldı; geçiş artık yalnız renkle anlatılıyor.
+- **Hero rakamı optik olarak sıkıldı** (320 ağırlık, -0.045em).
+
+### Removed
+- **`hero-why` satırı** ("otomatik çalışıyor"): `hero-explain` cümlesi aynı
+  bilgiyi (kilit/duraklatma/dondurma dahil) zaten veriyordu. Tek yerde söyle.
+
 ## [3.8.1] - 2026-11-27
 
 "Tam ekran geçişi artık kaçmıyor"

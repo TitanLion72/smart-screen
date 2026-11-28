@@ -1,4 +1,4 @@
-# HANDOFF - smart-screen (güncel: v3.8.1, 2026-11-27)
+# HANDOFF - smart-screen (güncel: v3.9.0, 2026-11-29)
 
 ## ⚠️ KURAL (2026-10-26, acı deneyimle): ARAYÜZ GÖRMEDEN YAYIN YOK
 
@@ -431,7 +431,36 @@ için yedek gözcü kör kalır, kanca çalışmaya devam eder. Bu bir ürün s�
 değil ortam koşulu, ama canlı ölçüm yaparken önce `foreground_exe`'nin
 dolduğunu doğrula.
 
-## Güncel durum: v3.8.1
+## v3.9 turu - arayüz karakteri (2026-11-29)
+
+**Şikâyet: "uygulamanın tasarımı çok amatör."** Referans olarak Linear, Raycast
+ve Warp incelendi (canlı siteleri okundu). Ortak dil: tek vurgu, sakin etiketler,
+neredeyse düz yüzeyler, sıkı tipografi, **boş kutu yok**.
+
+**Teşhis — 4 somut kusur (ekran görüntüsüyle):**
+1. **29 yerde AI şablon kromu:** `text-transform: uppercase` +
+   `letter-spacing: .14em` + `—` çizgisi olan bölüm etiketleri
+   (`— MONİTÖRLER`, `— OLAY AKIŞI`). Hiçbiri Linear/Raycast'te yok.
+2. **Her karta aynı gölge** (`shadow-1 + inner-top`) → "SaaS kart kiti" izi.
+3. **Dock sekmesi -4px zıplıyor** + ağır gölge → oyuncak hissi.
+4. **Boş kutu:** `Olay akışı` 2 satır içerikle 340px, `Durum` 3 satırla 400px.
+   Bu, "amatör" hissinin en büyük parçası — kutu, içeriğinden büyükse
+   doldurulmuş görünür.
+
+**Bu turda yapılan:** (1) krom kaldırıldı — etiketler cümle düzeninde,
+12.5px/560; (2) kart gölgesi kaldırıldı; (3) dock zıplaması ve gölgesi
+kaldırıldı; (4) `hero-why` gizlendi (cümle zaten söylüyor); (5) hero rakamı
+320 ağırlık / -0.045em (optik sıkılık).
+
+**Bu turda YAPILMAYAN (sıradaki):** boş kutu sorunu. Çözüm yönü — kartları
+içeriğe göre daraltmak ya da boşluğu gerçek bilgiyle doldurmak (Olay akışı'na
+saat bazlı mini grafik, Durum'a monitör mini şeritleri). Ayrıca: kart
+yarıçaplarını küçültmek, monitör satırlarındaki yüzde çubuğunu sadeleştirmek,
+`%30` rakamını çevreleyen halka/parıltı varsa atmak.
+
+**Kapılar:** `qa/run.mjs` PASS · 66 frontend testi · build temiz.
+
+## Güncel durum: v3.9.0
 
 `ROADMAP.md`'teki dokuz adımın hepsi kapalı, son yayın **v3.1.0**. Aşağısı tur
 tur tarihsel kayıttır (en yeniden en eskiye). **0.6.0 ve öncesine ait "Kalan" /
