@@ -492,6 +492,17 @@
                   <span class="hint" id="break-countdown">-</span>
                   <span class="hint">son ölçüm <span id="last-measure">-</span></span>
                 </div>
+                <!-- v3.9.1: günlük özet + saatlik kıvılcım. `stats_summary`
+                     zaten geliyordu ama hiç gösterilmiyordu; kart yarısı
+                     boş kalıyordu (ölçüldü: 171px). Uydurma yok: tur yoksa
+                     "bugün henüz tur yok" der. -->
+                <div class="day-summary">
+                  <div class="day-line" id="day-line">bugün henüz tur yok</div>
+                  <svg class="spark" id="spark" viewBox="0 0 160 36" preserveAspectRatio="none" aria-hidden="true">
+                    <g id="spark-bars"></g>
+                  </svg>
+                  <div class="spark-ticks" aria-hidden="true"><span>12 sa önce</span><span>şimdi</span></div>
+                </div>
               </div>
             </div>
 
@@ -513,6 +524,14 @@
                   <div class="st-label">Tema</div>
                   <div class="st-val" id="st-theme">Ölçüm bekleniyor</div>
                   <div class="st-sub" id="sub-theme">-</div>
+                </div>
+              </div>
+              <div class="st-row">
+                <span class="dot ok" id="dot-warm"></span>
+                <div class="st-body">
+                  <div class="st-label">Sıcak ton</div>
+                  <div class="st-val" id="st-warm">Ölçüm bekleniyor</div>
+                  <div class="st-sub" id="sub-warm">-</div>
                 </div>
               </div>
               <div class="st-row">

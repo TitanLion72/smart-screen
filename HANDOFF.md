@@ -1,4 +1,4 @@
-# HANDOFF - smart-screen (güncel: v3.9.0, 2026-11-29)
+# HANDOFF - smart-screen (güncel: v3.9.1, 2026-12-01)
 
 ## ⚠️ KURAL (2026-10-26, acı deneyimle): ARAYÜZ GÖRMEDEN YAYIN YOK
 
@@ -460,7 +460,36 @@ yarıçaplarını küçültmek, monitör satırlarındaki yüzde çubuğunu sade
 
 **Kapılar:** `qa/run.mjs` PASS · 66 frontend testi · build temiz.
 
-## Güncel durum: v3.9.0
+## v3.9.1 turu - boş kartlar (2026-12-01)
+
+**Dünkü turun açık işi:** "Olay akışı" ve "Durum" kartları içeriklerinden çok
+büyüktü. Ölçüldü: **Otomatik ayar 171 px, Durum 216 px boş**.
+
+**Ders 1 — asıl neden verinin arayüze hiç ulaşmaması.** `stats_summary`
+(tur sayısı, tema değişimi, ortalama parlaklık, dondurma) zaten vardı ama
+yalnız `loadHistory` içinde okunuyordu — Geçmiş sekmesi açılmadıkça hiç
+gelmiyordu. Boşluğu süsle doldurmak yerine kabloyu bağladım.
+
+**Ders 2 — çizgi yanıltıcı olabilir, çubuk dürüst.** İlk denemede saatlik
+ortalamalar çizgi grafikti; değerler 30–50 bandında kaldığı için 0–100
+ölçeğinde neredeyse düz çıkıyor ve "bozuk" görünüyordu. Çubuk aynı veriyi
+taban 0 ve sabit ölçekle, yanıltmadan gösteriyor.
+
+**Ders 3 — SVG taşmasını QA yakaladı, tahmin değil.** Son çubuk
+`x = 160` + genişlik 11 → 171, kutu 160. Kırpılan öğe uyarısı 11 senaryoda
+patladı. Çözüm: geometriyi saf `barGeometry()`'ye çıkar ve sınırı teste
+yaz (`x + w <= width`), `i * step` ile son çubuk `width - step`'te başlasın.
+
+**Ders 4 — CSS katman tuzağı ikinci kez ısırdı.** Dergi şablonunun
+bütçe kuralını `styles.css`'e yazdım, çalışmadı: `templates.css` sonra
+yüklendiği için aynı özgüllükteki şablon kuralları kazanıyor. Kural
+`templates.css` sonundaki şablon bloğuna taşındı. AGENTS.md'ye kalıcı not
+eklendi.
+
+**Kapılar:** 77 frontend (+11 summary/barGeometry) · `qa/run.mjs` PASS ·
+5 audit PASS · `verify` PASS · dört şablon × 1040×740 taşma **0**.
+
+## Güncel durum: v3.9.1
 
 `ROADMAP.md`'teki dokuz adımın hepsi kapalı, son yayın **v3.1.0**. Aşağısı tur
 tur tarihsel kayıttır (en yeniden en eskiye). **0.6.0 ve öncesine ait "Kalan" /

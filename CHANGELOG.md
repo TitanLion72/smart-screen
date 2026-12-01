@@ -15,6 +15,26 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) izler.
 
 _(henüz yayınlanmadı)_
 
+## [3.9.1] - 2026-12-01
+
+"Boş kartlar gerçek veriyle doldu"
+
+### Added
+- **Günlük özet + saatlik çubuklar.** `Otomatik ayar` kartının alt yarısı
+  boştu (ölçüldü: 282 px kutu / 111 px içerik). Artık "bugün 12 tur ·
+  2 tema değişimi · ort. %44 · 1 dondurma" ve saatlik ortalama çubukları
+  gösteriliyor. Veri yoksa "bugün henüz tur yok" — uydurma yok.
+- **`Durum` kartına sıcak ton satırı.** Kart içeriğinden 216 px büyüktü;
+  sıcak tonun anlık değeri ve Kelvin karşılığı eksikti.
+
+### Fixed
+- **`stats_summary` hiç yüklenmiyordu.** Yalnız Geçmiş sekmesi açılınca
+  okunuyordu; artık panel de 60 sn'de bir tazeliyor.
+- **Çubuklar SVG'yi taşıyordu.** Son çubuk `x=160 + 11` → 171, kutu 160.
+  Geometri saf fonksiyona taşındı (`barGeometry`) ve sınır test edildi.
+- **`Durum` satırları dipte boşluk bırakıyordu.** Satırlar kart boyuna
+  yayıldı; `dergi` şablonunda ise bütçe için özet ve sıcak ton satırı gizli.
+
 ## [3.9.0] - 2026-11-29
 
 "Arayüz karakteri — şablon kromu gitti"

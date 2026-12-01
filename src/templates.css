@@ -1434,3 +1434,35 @@ body::after {
     display: none;
   }
 }
+
+/* ═════ v3.9.1: DERGİ + durum satırları ═══════════════════════════════
+   Dergi şablonu 1040×740 bütçesini 61px aşıyordu (QA ölçümü): `span-side`
+   kabı 295px, içindeki dört `st-row` 317px. Sebep v3.9.1'de eklenen
+   "Sıcak ton" satırı.
+
+   Bu blok `styles.css`'e YAZILMAZ: o dosya önce yükleniyor, buradaki
+   `[data-template="dergi"]` kuralları `.span-side > .st-row` taban kuralını
+   (esit ozgulluk + sonra gelen kaynak) eziyor. Aynı tuzak v3.7'de de
+   yaşandı — AGENTS.md'de "CSS katman sırası" notu var. */
+[data-template="dergi"] .span-side > .st-row {
+  flex: 0 0 auto;
+  padding: 4px 0;
+}
+
+[data-template="dergi"] .span-side > .box-title {
+  margin-bottom: 2px;
+}
+
+[data-template="dergi"] .st-row .st-note,
+[data-template="dergi"] .st-row .st-sub {
+  display: none;
+}
+
+/* Dergi sıkı bir bütçeye sahip (1040×740'ta kaydırma yasak). v3.9.1'de
+   eklenen "Sıcak ton" satırı bu bütçeye sığmıyor: 4 satır × ~45px.
+   Dergi'de gizlenir — bilgi Ayarlar > Ekranı sarılaştırma'da duruyor,
+   ayrıca hero'daki cümle sıcak tonu zaten anıyor. Diğer üç şablonda görünür. */
+[data-template="dergi"] #dot-warm,
+[data-template="dergi"] .st-row:has(#dot-warm) {
+  display: none;
+}

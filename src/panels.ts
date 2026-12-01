@@ -31,6 +31,7 @@ import {
   freshnessText,
   shouldPulse,
 } from "./explain";
+import { barGeometry, todayLine } from "./summary";
 import {
   FREE_MAX_PROFILES,
   MAX_PROFILES,
@@ -1380,6 +1381,83 @@ function renderExplain(): void {
   }
 }
 
+/**
+ * Günlük özet + saatlik kıvılcım ("Otomatik ayar" kartının alt yarısı).
+ *
+ * Neden: kart içeriğinden çok büyüktü (282px kutu / 111px içerik) ve boş
+ * görünüyordu. `stats_summary` zaten var ama YALNIZ `loadHistory`'de
+ * okunuyordu — Geçmiş sekmesi açılmadıkça hiç gelmiyordu. Bu yüzden burada
+ * da (en fazla 60 sn'de bir) tazeleme yapılıyor.
+ *
+ * Uydurma yok: tur yoksa "bugün henüz tur yok".
+ */
+let summaryLoadedAt = 0;
+const SUMMARY_REFRESH_MS = 60_000;
+
+function renderDaySummary(): void {
+  const line = document.getElementById("day-line");
+  if (line) line.textContent = todayLine(S.stats);
+
+  paintSpark(S.stats);
+
+  // Veri hiç gelmediyse ya da eskidiyse tazele (tek istek, arka planda).
+  const now = Date.now();
+  if (now - summaryLoadedAt < SUMMARY_REFRESH_MS) return;
+  summaryLoadedAt = now;
+  invoke<StatsSummary>("stats_summary")
+    .then((st) => {
+      S.stats = st;
+      const l = document.getElementById("day-line");
+      if (l) l.textContent = todayLine(S.stats);
+      paintSpark(st);
+    })
+    .catch(() => {
+      /* pil/istatistik okunamadı: "bugün henüz tur yok" kalır — uydurma yok */
+    });
+}
+
+/**
+ * Saatlik ortalamaları çubuk dizisi olarak çizer.
+ *
+ * Neden çizgi değil: değerler 30-50 bandında kalınca 0-100 ölçeğinde çizgi
+ * neredeyse düz çıkıyor ve "bozuk" görünüyordu. Çubuk aynı veriyi taban 0 ve
+ * sabit ölçekle, yanıltmadan gösterir.
+ */
+function paintSpark(stats: StatsSummary | null): void {
+  const g = document.getElementById("spark-bars");
+  const svg = document.getElementById("spark");
+  if (!g || !svg) return;
+
+  const buckets = stats?.buckets ?? [];
+  g.replaceChildren();
+
+  if (!Array.isArray(buckets) || buckets.length < 2) {
+    svg.style.display = "none";
+    return;
+  }
+  svg.style.display = "";
+
+  // Eski → yeni sırala; çubuk yüksekliği doğrudan parlaklık yüzdesi.
+  const sorted = [...buckets].sort((a, b) => b.hoursAgo - a.hoursAgo);
+  const geo = barGeometry(
+    sorted.length,
+    160,
+    36,
+    2,
+    sorted.map((b) => b.appliedAvg),
+  );
+
+  for (const r of geo) {
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("x", String(r.x));
+    rect.setAttribute("y", String(r.y));
+    rect.setAttribute("width", String(r.w));
+    rect.setAttribute("height", String(r.h));
+    rect.setAttribute("rx", "1");
+    g.append(rect);
+  }
+}
+
 /** Hero nabzı: parlaklık gerçekten değiştiğinde tek kez. */
 function pulseHero(): void {
   const hero = document.getElementById("hero-status");
@@ -1490,6 +1568,29 @@ function renderCards(): void {
     ? "ilk ölçümde seçilir"
     : `biçim: ${themeMode ?? "-"}` + (S.pendingKey ? " · onay bekliyor (2. ölçüm)" : "");
   setDot("dot-theme", S.risk ? "bad" : S.pendingKey ? "warn" : "accent");
+
+  // v3.9.1: sıcak ton satırı. Durum kartı içeriğinden 216px büyüktü
+  // (ölçüldü); bu satır gerçek durumu gösterir — uydurma yok.
+  const warmVal = el("st-warm");
+  const warmSub = el("sub-warm");
+  if (S.hdrOn) {
+    warmVal.textContent = "Uygulanamıyor";
+    warmSub.textContent = "HDR açık";
+    setDot("dot-warm", "warn");
+  } else if (S.warmMode === "off") {
+    warmVal.textContent = "Kapalı";
+    warmSub.textContent = "ekran normal";
+    setDot("dot-warm", "accent");
+  } else if (S.lastWarmApplied === null) {
+    warmVal.textContent = "Henüz uygulanmadı";
+    warmSub.textContent = S.warmMode === "auto" ? "otomatik · ilk turda" : "sabit · ilk turda";
+    setDot("dot-warm", "accent");
+  } else {
+    const pct = Math.round(S.lastWarmApplied);
+    warmVal.textContent = `%${pct}`;
+    warmSub.textContent = `${warmthToKelvin(pct)} K · ${S.warmMode === "auto" ? "otomatik" : "sabit"}`;
+    setDot("dot-warm", "ok");
+  }
 
   const frozen = S.freezeReason;
   el("st-frozen").textContent = frozen
@@ -1606,6 +1707,7 @@ function renderQuickbar(): void {
   el("last-measure").textContent = S.lastMeasureAt
     ? hhmm(new Date(S.lastMeasureAt))
     : "-";
+  renderDaySummary();
   el("clock").textContent = hhmm(new Date());
   // v2.6: dergi şablonunun masthead tarihi. Yalnız o şablonda görünür
   // (CSS `display`), ama içerik her şablonda doğru kalsın diye yazılır.

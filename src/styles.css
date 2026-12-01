@@ -1064,6 +1064,15 @@ html[data-template="sahne"].webgl-on .hero-glass {
   padding: var(--sp-3) 0;
 }
 
+/* v3.9.1: Durum kartı içeriğinden 138px büyüktü — boşluk dipte birikiyor
+   ve kart "yarım kalmış" görünüyordu. Satırları kart boyuna yay: boşluk
+   satır aralarına dağılır, kart dengeli dolar. İçerik kısaysa satırlar
+   ferah durur; içerik uzunsa taşma yine sayfa kaydırmasıyla çözülür. */
+.span-side > .st-row {
+  flex: 1 1 0;
+  align-content: center;
+}
+
 .st-row + .st-row {
   border-top: 1px solid var(--border-subtle);
 }
@@ -1079,10 +1088,10 @@ html[data-template="sahne"].webgl-on .hero-glass {
 }
 
 .st-label {
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-4);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.008em;
+  color: var(--text-3);
 }
 
 .st-val {
@@ -1122,6 +1131,55 @@ html[data-template="sahne"].webgl-on .hero-glass {
   flex-wrap: wrap;
   padding-top: var(--sp-2);
   border-top: 1px solid var(--border-subtle);
+}
+
+/* v3.9.1: günlük özet. "Otomatik ayar" kartının alt yarısı boştu
+   (ölçüldü: 282px kutu, 111px içerik). Bu blok gerçek veriyi gösterir:
+   tur sayısı, tema değişimi, ortalama parlaklık, saatlik kıvılcım.
+   Hepsi `stats_summary`'den — süs değil. */
+.day-summary {
+  margin-top: auto;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.day-line {
+  font-size: 12.5px;
+  font-weight: 430;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.spark {
+  display: block;
+  width: 100%;
+  height: 36px;
+  overflow: visible;
+}
+
+#spark-bars rect {
+  fill: var(--accent);
+  opacity: 0.75;
+}
+
+#spark-bars rect:last-child {
+  opacity: 1;
+}
+
+.spark-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-4);
+}
+
+/* v3.9.1: dergi'de günlük özet gizlenir; satır sıkıştırması templates.css'te
+   (o dosya sonra yükleniyor — bkz. AGENTS.md CSS katman sırası notu). */
+[data-template="dergi"] .day-summary {
+  display: none;
 }
 
 /* ═══════════════ Noktalar / rozetler ═══════════════ */
