@@ -69,6 +69,12 @@
   - Ayarlar kutu id'leri: `mode-box`, `warm-box`, `read-box`, `night-box`,
     `apps-box`, `break-box`, `game-box`, `voice-box`, `appearance-box`,
     `diag-box`, `advanced` (details; içinde `backup-box`+`lic-box`+`about-box`).
+  - İlk kullanım (3 adım): `#onboard` içinde `.onboard-step[data-step=
+    welcome|camera|first-read]`, ilerleme `.ob-dot[data-step-dot]`. Düğmeler
+    `#onboard-next` · `#onboard-camera` / `#onboard-skip` · `#onboard-done`.
+    Sonuç metinleri `#onboard-read`, `#onboard-ready`, `#onboard-cam-note`.
+    Karar `src/setup-flow.ts` (saf, testli). `ss:onboarded` YALNIZ `#onboard-done`
+    ile yazılır; kamera reddi akışı kilitlemez (saat modu).
 
   ═══════════════ SİLİNDİ — panels.ts'ten temizlenecek ═══════════════
   #hero-target      | span  | HERO hedef yüzdesi      | bilgi #hero-sub'a girdi
@@ -345,15 +351,51 @@
 
     <!-- İlk açılış tanıtımı: uygulamanın kamerayı kullandığını AÇIKÇA söyler.
          Kapatılınca ss:onboarded=1 yazılır ve bir daha çıkmaz. -->
+    <!-- İLK KULLANIM (v4.0): üç adım — tanışma → kamera → ilk ölçüm.
+         v3'e kadar tek ekrandı; kullanıcı uygulamanın ne yaptığını GÖRMEDEN
+         kapatıyordu. Kamera reddedilirse akış kilitlenmez (saat modu).
+         `ss:onboarded` YALNIZ son adımda yazılır. -->
     <div class="onboard" id="onboard" role="dialog" aria-modal="true" aria-labelledby="onboard-title" hidden>
       <div class="onboard-card">
-        <div class="box-title" id="onboard-title">smart-screen'e hoş geldin</div>
-        <ul class="onboard-list">
-          <li>Ortam ışığını kameradan okur — günde birkaç kez tek kare, görüntü diske yazılmaz.</li>
-          <li>Işığa ve saate göre temanı ve ekran parlaklığını ayarlar; video/oyun/tam ekranda dokunmaz.</li>
-          <li>Her şey bu cihazda kalır — hesap yok, bulut yok.</li>
-        </ul>
-        <button id="onboard-done" class="btn-primary" type="button">Anladım, başlayalım</button>
+        <div class="onboard-dots" aria-hidden="true">
+          <span class="ob-dot on" data-step-dot="welcome"></span>
+          <span class="ob-dot" data-step-dot="camera"></span>
+          <span class="ob-dot" data-step-dot="first-read"></span>
+        </div>
+
+        <div class="onboard-step" data-step="welcome">
+          <div class="box-title" id="onboard-title">Merhaba — ben smart-screen</div>
+          <p class="onboard-lead">
+            Ekranını odanın ışığına uyduracağım: parlaklık ve sıcaklık senin yerine
+            ayarlanır, sen hiçbir şeye dokunmazsın.
+          </p>
+          <ul class="onboard-list">
+            <li>Işığı kameradan okurum — günde birkaç kez tek kare, görüntü diske yazılmaz.</li>
+            <li>Video, oyun ya da tam ekranda çalışırken dokunmam.</li>
+            <li>Her şey bu cihazda kalır: hesap yok, bulut yok.</li>
+          </ul>
+          <button id="onboard-next" class="btn-primary" type="button">Başla</button>
+        </div>
+
+        <div class="onboard-step" data-step="camera" hidden>
+          <div class="box-title">Kamerayı bir kez deneyeyim</div>
+          <p class="onboard-lead">
+            Odanın ışığını ölçeceğim. Tek kare, diske yazılmaz, kimseye gitmez.
+            İzin vermezsen saat modunda çalışırım — sorun değil.
+          </p>
+          <div class="onboard-actions">
+            <button id="onboard-camera" class="btn-primary" type="button">İzin ver ve ölç</button>
+            <button id="onboard-skip" class="btn-toggle" type="button">Kamera olmadan devam</button>
+          </div>
+          <div class="hint" id="onboard-cam-note"></div>
+        </div>
+
+        <div class="onboard-step" data-step="first-read" hidden>
+          <div class="box-title">Hazırım</div>
+          <p class="onboard-lead" id="onboard-read">İlk ölçümü alıyorum…</p>
+          <p class="onboard-lead muted" id="onboard-ready"></p>
+          <button id="onboard-done" class="btn-primary" type="button">Tamam, kenara çekiliyorum</button>
+        </div>
       </div>
     </div>
 

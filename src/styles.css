@@ -3172,6 +3172,67 @@ button.swatch[aria-pressed="true"] {
   align-self: flex-start;
 }
 
+/* v4.0: üç adımlı kurulum. Nokta göstergesi ilerlemeyi anlatır; adım
+   kartları aynı yerde durur (yükseklik oynamasın diye min-height). */
+.onboard-dots {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ob-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-standard);
+  transition: background 200ms ease-out, width 200ms ease-out;
+}
+
+.ob-dot.on {
+  width: 18px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.onboard-step[hidden] {
+  display: none;
+}
+
+/* Adım kendi flex sütunu: kartın gap'i içeri işlemiyor (step bir sarmalayıcı). */
+.onboard-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.onboard-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.onboard-lead.muted {
+  color: var(--text-3);
+}
+
+.onboard-actions {
+  display: flex;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.onboard-actions .btn-primary {
+  align-self: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-dot {
+    transition: none;
+  }
+}
+
 /* Durum kartı: kamera notu alt satırın hemen altında, aynı ailede. */
 .st-note {
   margin-top: 2px;

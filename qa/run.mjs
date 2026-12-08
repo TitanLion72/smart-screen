@@ -1789,7 +1789,7 @@ async function run() {
     "catppuccin-macchiato",
     "dark",
     async ({ page, invocations, openTab, openAdvanced, shot }) => {
-      // ── Onboarding: ilk açılışta görünür, kapatınca bir daha çıkmaz ──
+      // ── Onboarding (v4.0): üç adım — tanışma → kamera → ilk ölçüm ──
       check(await page.locator("#onboard").isVisible(), "onboard", "ilk açılışta tanıtım çıkmadı");
       const obText = await text(page, "#onboard");
       check(
@@ -1797,7 +1797,36 @@ async function run() {
         "onboard",
         `tanıtım kameradan söz etmiyor: "${obText.slice(0, 80)}"`,
       );
+      // Adım 1: tanışma. "Başla" olmadan 2. adım açılmamalı.
+      check(
+        await page.locator('.onboard-step[data-step="welcome"]').isVisible(),
+        "onboard",
+        "1. adım (tanisma) gorunmuyor",
+      );
+      check(
+        await page.locator('.onboard-step[data-step="camera"]').isHidden(),
+        "onboard",
+        "kamera adimi basta gorunuyor",
+      );
       await shot("22-onboarding.png");
+      await page.locator("#onboard-next").click();
+      await page.waitForTimeout(250);
+      // Adım 2: kamera. "Kamera olmadan devam" yolu: akış kilitlenmemeli.
+      check(
+        await page.locator('.onboard-step[data-step="camera"]').isVisible(),
+        "onboard",
+        "2. adim (kamera) acilmadi",
+      );
+      await page.locator("#onboard-skip").click();
+      await page.waitForTimeout(300);
+      // Adım 3: ilk-ölçüm ekranı + saat modu cümlesi.
+      check(
+        await page.locator('.onboard-step[data-step="first-read"]').isVisible(),
+        "onboard",
+        "atla yolu 3. adima gecmedi",
+      );
+      const readText = await text(page, "#onboard-read");
+      check(/saat/i.test(readText), "onboard", `atla yolunda saat modu cümlesi yok: "${readText}"`);
       await page.locator("#onboard-done").click();
       await page.waitForTimeout(400);
       check(!(await page.locator("#onboard").isVisible()), "onboard", "tanıtım kapanmadı");

@@ -21,6 +21,7 @@ import * as O from "./orchestr";
 import * as P from "./panels";
 import { initScene } from "./scene";
 import { getSetting, setSetting } from "./store";
+import { cameraOutcome } from "./setup-flow";
 import { POLL_MS, eventAllowed, idleBucket, watchStep } from "./signals";
 import type { Signal } from "./signals";
 import type { VoiceEvent } from "./voice";
@@ -226,10 +227,17 @@ function wireUpdater(): void {
 // ---------- ilk açılış tanıtımı (v3.2, C4) ----------
 
 /**
- * Kamerayı kullandığımız ilk açılışta AÇIKÇA söylenir — kullanıcı "Akıllı ·
- * %42" görüp uygulamanın ne yaptığını tahmin etmek zorunda kalmasın.
- * Bir kez kapatılır (`ss:onboarded`), Esc de kapatır: `aria-modal` bir katmanın
- * klavyeyle kaçış yolu olmalı.
+ * İlk kullanım (v4.0): üç adım — tanışma → kamera → ilk ölçüm.
+ *
+ * Karar `setup-flow.ts`'te (saf, testli); burada yalnız DOM ve backend
+ * çağrısı. Kamera reddedilirse akış KİLİTLENMEZ: saat modu cümlesiyle
+ * ilk-ölçüm adımına geçer. `ss:onboarded` yalnız son adımda yazılır.
+ *
+ * Esc de kapatır: `aria-modal` bir katmanın klavyeyle kaçış yolu olmalı.
+ */
+/**
+ * Tanıtım katmanı açık mı? Kısayollar bunu kontrol eder (modal açıkken
+ * arka planda ölçüm başlatmak şaşırtıcı olurdu).
  */
 function onboardOpen(): boolean {
   const node = document.getElementById("onboard");
@@ -238,20 +246,73 @@ function onboardOpen(): boolean {
 
 function setupOnboarding(): void {
   const overlay = el("onboard");
-  const close = (): void => {
-    setSetting("onboarded", "1");
-    overlay.hidden = true;
-  };
   if (getSetting("onboarded", "0") === "1") {
     overlay.hidden = true;
     return;
   }
-  overlay.hidden = false;
-  btnEl("onboard-done").addEventListener("click", close);
+
+  const steps = Array.from(overlay.querySelectorAll<HTMLElement>(".onboard-step"));
+  const dots = Array.from(overlay.querySelectorAll<HTMLElement>("[data-step-dot]"));
+
+  const show = (name: string): void => {
+    for (const s of steps) s.hidden = s.dataset.step !== name;
+    for (const d of dots) d.classList.toggle("on", d.dataset.stepDot === name);
+    overlay.hidden = false;
+    const focusTarget = overlay.querySelector<HTMLElement>(
+      `.onboard-step[data-step="${name}"] button`,
+    );
+    focusTarget?.focus();
+  };
+
+  const finish = (): void => {
+    setSetting("onboarded", "1");
+    overlay.hidden = true;
+  };
+
+  // Şu anki adım: yeniden açılışta son kaldığı yerden değil, baştan başlar
+  // (tanışma 10 saniye; yarım kalan kurulum daha şaşırtıcı olurdu).
+  show("welcome");
+
+  btnEl("onboard-next").addEventListener("click", () => show("camera"));
+
+  btnEl("onboard-skip").addEventListener("click", () => {
+    show("first-read");
+    el("onboard-read").textContent = cameraOutcome(false, null).message;
+    el("onboard-ready").textContent = "Parlaklığı saat ve ışık eğrisine göre ayarlayacağım.";
+  });
+
+  btnEl("onboard-camera").addEventListener("click", () => {
+    const note = el("onboard-cam-note");
+    note.textContent = "Ölçüyorum…";
+    void (async () => {
+      let sample: [number, string] | null = null;
+      let granted = false;
+      try {
+        const raw = await invoke<[number, number, string, string]>("light_sample");
+        const lux = Number(raw?.[0]);
+        const level = String(raw?.[2] ?? "");
+        if (Number.isFinite(lux) && level !== "") {
+          sample = [lux, level];
+          granted = true;
+        }
+      } catch {
+        granted = false;
+      }
+      const res = cameraOutcome(granted, sample);
+      show("first-read");
+      el("onboard-read").textContent = res.message;
+      el("onboard-ready").textContent = res.ok
+        ? "Bundan sonra kendim ölçer, kendim ayarlarım."
+        : "Parlaklığı saat ve ışık eğrisine göre ayarlayacağım.";
+    })();
+  });
+
+  btnEl("onboard-done").addEventListener("click", finish);
+
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || overlay.hidden) return;
     e.preventDefault();
-    close();
+    finish();
   });
 }
 
