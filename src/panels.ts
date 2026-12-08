@@ -34,6 +34,7 @@ import {
 import { barGeometry, todayLine } from "./summary";
 import { activityLine } from "./voice";
 import type { VoiceEvent } from "./voice";
+import { SETTING_GROUPS, filterGroups, foldTr, matchSetting } from "./settings-index";
 import {
   FREE_MAX_PROFILES,
   MAX_PROFILES,
@@ -152,6 +153,112 @@ export function switchTab(name: string): void {
   }
   if (name === "history") void loadHistory();
   if (name === "settings") void loadAppThemes();
+  // v4.0: Ayarlar açılınca arama kutusu hazır olsun (Ctrl+K, Esc).
+  if (name === "settings") wireSettingsSearch();
+}
+
+/**
+ * Arama kablosunu erkenden kur (boot'ta). `switchTab("settings")` de çağırır;
+ * iki kez bağlanmayı `settingsSearchWired` engeller. Neden boot'ta: QA ve
+ * kullanıcı doğrudan `#settings-search`'e yazabilsin (sekme geçişini
+ * beklemeden), ayrıca ilk açılışta da hazır olsun.
+ */
+export function initSettingsSearch(): void {
+  wireSettingsSearch();
+}
+
+/**
+ * Ayarlarda arama (v4.0). Karar `settings-index.ts`'te (saf, testli);
+ * burada yalnız DOM: eşleşmeyen grupları gizle, boş sonuç satırını göster.
+ *
+ * `Ctrl+K` kutuyu odaklar, `Esc` temizler. Bağlama bir kez yapılır.
+ */
+let settingsSearchWired = false;
+
+function groupTexts(): Record<string, string[]> {
+  // Grup içindeki kutuların başlık + görünür metinleri. Metin her çağrıda
+  // okunur: ayarlar canlı değişiyor (ör. "3 profil" → "4 profil").
+  const out: Record<string, string[]> = {};
+  for (const g of SETTING_GROUPS) {
+    const root = document.getElementById(`grp-${g.id}`);
+    if (!root) continue;
+    const texts: string[] = [g.title];
+    root.querySelectorAll(".box-title, .field-label, .switch-line > span, .hint").forEach((n) => {
+      const t = (n.textContent || "").trim();
+      if (t) texts.push(t);
+    });
+    out[g.id] = texts;
+  }
+  return out;
+}
+
+function applySettingsSearch(query: string): void {
+  const q = foldTr(query);
+  const res = filterGroups(query, groupTexts());
+  let anyVisible = false;
+  for (const r of res) {
+    const root = document.getElementById(`grp-${r.id}`);
+    if (!root) continue;
+    root.hidden = !r.any;
+    // Kutu düzeyi: grup eşleşse bile yalnız eşleşen kartlar görünür. Böylece
+    // "20-20-20" arayan kullanıcı Gece koruması/Uygulamalar arasında aramaz.
+    root.querySelectorAll<HTMLElement>(".panel-box").forEach((box) => {
+      if (q === "") {
+        box.hidden = false;
+        return;
+      }
+      const texts: string[] = [];
+      box.querySelectorAll(".box-title, .field-label, .switch-line > span, .hint, button, label").forEach((n) => {
+        const t = (n.textContent || "").trim();
+        if (t) texts.push(t);
+      });
+      box.hidden = !matchSetting(q, texts);
+    });
+    // Grup içinde görünür kart kaldı mı? (detaylar kapalıysa da sayılır)
+    const visibleBoxes = [...root.querySelectorAll<HTMLElement>(".panel-box")].filter((b) => !b.hidden);
+    root.hidden = q !== "" && visibleBoxes.length === 0;
+    if (!root.hidden) {
+      anyVisible = true;
+      // Arama varken grupları aç: kullanıcı sonucu görmek istiyor.
+      if (q !== "") (root as HTMLDetailsElement).open = true;
+    }
+  }
+  const empty = document.getElementById("settings-empty");
+  if (empty) empty.hidden = anyVisible;
+  const hint = document.getElementById("settings-hint");
+  if (hint) {
+    const n = res.filter((r) => {
+      const root = document.getElementById(`grp-${r.id}`);
+      return root ? !root.hidden : false;
+    }).length;
+    hint.textContent = q === "" ? "" : anyVisible ? `${n} grup` : "";
+  }
+}
+
+function wireSettingsSearch(): void {
+  const input = document.getElementById("settings-search") as HTMLInputElement | null;
+  if (!input) return;
+  if (!settingsSearchWired) {
+    settingsSearchWired = true;
+    input.addEventListener("input", () => applySettingsSearch(input.value));
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        input.value = "";
+        applySettingsSearch("");
+        input.blur();
+      }
+    });
+    window.addEventListener("keydown", (ev) => {
+      // Ctrl+K yalnız Ayarlar açıkken ve modal açık değilken.
+      if (!(ev.ctrlKey || ev.metaKey) || ev.key.toLowerCase() !== "k") return;
+      if (el("page-settings").hidden) return;
+      if (!el("onboard").hidden) return;
+      ev.preventDefault();
+      input.focus();
+      input.select();
+    });
+  }
+  applySettingsSearch(input.value);
 }
 
 // ---------- olay akışı ----------
@@ -2183,6 +2290,8 @@ export function bootWidgets(): void {
   initTemplate();
   renderTemplates();
   renderAudit();
+  // v4.0: ayar araması ilk açılışta hazır (sekme geçişini beklemez).
+  wireSettingsSearch();
   renderDiagnostics();
   buildModeCards();
   syncThemeChips();

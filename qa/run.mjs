@@ -598,6 +598,36 @@ async function run() {
     check(!heroVisibleHere, "ritim", "hero Ayarlar sekmesinde de gorunuyor");
     const cards = await page.locator("#mode-seg .seg-item").count();
     check(cards === 4, "ritim", `kip kart sayisi=${cards} (beklenen 4)`);
+    // v4.0: gruplu ayarlar + arama. Dört grup görünmeli; arama tek gruba indirmeli.
+    // Sorgu "20-20-20" seçildi: yalnız Otomasyon'da geçer. ("gece" dört grubun
+    // ipucu metninde birden geçiyor — daraltmaz.)
+    const groups = await page.locator("details.settings-group:not([hidden])").count();
+    check(groups === 4, "ayar-grup", `grup sayisi=${groups} (beklenen 4)`);
+    await page.locator("#settings-search").fill("20-20-20");
+    await page.locator("#settings-search").dispatchEvent("input");
+    await page.waitForTimeout(250);
+    const afterSearch = await page.locator("details.settings-group:not([hidden])").count();
+    check(afterSearch < 4, "ayar-arama", `arama gruplari daraltmadi: ${afterSearch}`);
+    check(
+      await page.locator("#grp-automation").isVisible(),
+      "ayar-arama",
+      "20-20-20 aramasinda Otomasyon grubu gorunmuyor",
+    );
+    // Kutu düzeyi: arama grup içindeki alakasız kartları da gizlemeli.
+    const boxesInGroup = await page.locator("#grp-automation .panel-box:not([hidden])").count();
+    check(boxesInGroup < 4, "ayar-arama", `grup icinde kart daraltmadi: ${boxesInGroup}`);
+    await page.locator("#settings-search").fill("zzzqqq");
+    await page.locator("#settings-search").dispatchEvent("input");
+    await page.waitForTimeout(250);
+    check(await page.locator("#settings-empty").isVisible(), "ayar-arama", "bos sonuc satiri cikmadi");
+    await page.locator("#settings-search").fill("");
+    await page.locator("#settings-search").dispatchEvent("input");
+    await page.waitForTimeout(250);
+    check(
+      (await page.locator("details.settings-group:not([hidden])").count()) === 4,
+      "ayar-arama",
+      "temizleyince gruplar geri gelmedi",
+    );
     const descs = await page.locator("#mode-seg .seg-desc").allTextContents();
     check(descs.length === 4 && descs.every((d) => d.trim().length > 0), "ritim", `kip aciklamalari eksik: ${descs.join(" | ")}`);
     await page.locator("#mode-seg .seg-item").nth(1).click();

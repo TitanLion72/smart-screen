@@ -54,6 +54,22 @@
   - Hero geriye uyum: `#sub-bright` DOM'da VAR ama `hidden` gelir —
     panels.ts temizlenene kadar el() karşılanır, ekranda çift bilgi olmaz.
 
+  v4.0 — CANLI ÜRÜN EKLERİ
+  - `#hero-activity` | div | "ne yaptım" satırı | `.on` görünür, 8 sn sonra
+    `.fade`. Olay `ss:activity`; `panels.renderActivity`. Dergi şablonunda gizli.
+  - Bildirim ayarları: `#voice-switch` (+`aria-checked`), `#voice-quiet`;
+    anahtarlar `voiceNotify`/`voiceQuiet` localStorage'ına yazar, orchestr
+    her olayda okur. Ayar ön eki `ss:` DEĞİL (getSetting/setSetting sarmalıyor).
+  - Ayarlar grupları: `#settings-search`, `#settings-hint`, `#settings-empty`,
+    `#grp-screen|automation|look|system` (`<details class="settings-group" open>`).
+    Grup içi kartlar `.settings-group-body > .panel-box`. Arama kararı
+    `src/settings-index.ts` (saf, testli); `panels.applySettingsSearch` grup VE
+    kart düzeyinde gizler (`hidden`), boş sonuçta `#settings-empty` açılır.
+    `Ctrl+K` odaklar, `Esc` temizler.
+  - Ayarlar kutu id'leri: `mode-box`, `warm-box`, `read-box`, `night-box`,
+    `apps-box`, `break-box`, `game-box`, `voice-box`, `appearance-box`,
+    `diag-box`, `advanced` (details; içinde `backup-box`+`lic-box`+`about-box`).
+
   ═══════════════ SİLİNDİ — panels.ts'ten temizlenecek ═══════════════
   #hero-target      | span  | HERO hedef yüzdesi      | bilgi #hero-sub'a girdi
   #next-change      | span  | "sonraki değişim" satırı| bilgi #hero-sub'a girdi
@@ -666,8 +682,19 @@
 
         <!-- ═══════════════ 4. AYARLAR — asimetrik ızgara ═══════════════ -->
         <section class="page" id="page-settings" hidden role="tabpanel" aria-labelledby="tab-settings" tabindex="0">
-          <div class="panel-box">
-            <div class="box-title">Çalışma biçimi</div>
+          <!-- v4.0: gruplu ayarlar + arama (Ctrl+K). 12 kart tek sütunda
+               kayboluyordu; kullanıcı "gece koruması nerede" diye geziyordu. -->
+          <div class="settings-toolbar">
+            <input id="settings-search" class="settings-search" type="search"
+                   placeholder="Ayar ara — ör. gece, sıcak ton, bildirim"
+                   aria-label="Ayarda ara" autocomplete="off" />
+            <span class="hint" id="settings-hint"></span>
+          </div>
+          <div class="settings-empty hint" id="settings-empty" hidden>Eşleşen ayar yok. Başka bir sözcük dene.</div>
+          <details class="settings-group" id="grp-screen" open>
+            <summary class="settings-group-title">Ekran</summary>
+            <div class="settings-group-body">
+<div class="panel-box" id="mode-box"><div class="box-title">Çalışma biçimi</div>
             <div class="seg seg-cards" id="mode-seg" role="group" aria-label="Çalışma biçimi"></div>
             <div class="hint">
               Akıllı: ışığı ölçer, kendisi karar verir · Işık: ışığa göre ·
@@ -678,10 +705,7 @@
               <div class="seg" id="source-seg" role="group" aria-label="Işık varsayımı"></div>
             </div>
           </div>
-
-          <div class="asym">
-            <div class="panel-box span-main">
-              <div class="box-title">Ekranı sarılaştırma</div>
+<div class="panel-box span-main" id="warm-box"><div class="box-title">Ekranı sarılaştırma</div>
               <div class="seg" id="warm-seg" role="group" aria-label="Sarılaştırma biçimi"></div>
               <div class="warm-now" id="warm-now">henüz uygulanmadı</div>
               <div class="hint" id="warm-ceiling" title="Şiddet, otomatik eğrinin çarpanıdır; gece tepesini (88) bu oranla ölçekler.">gece en fazla %62 · şiddet %70</div>
@@ -742,9 +766,19 @@
               </div>
               <div class="hint" id="calib-hint">Öğrenilen tercih: henüz gözlem yok</div>
             </div>
-
-            <div class="panel-box span-side">
-              <div class="box-title">Gece koruması</div>
+<div class="panel-box" id="read-box"><div class="box-title">Okuma profili</div>
+                <div class="switch-line">
+                  <span>Sıcak, kısık okuma görünümü</span>
+                  <button id="read-btn" class="btn-toggle" type="button" aria-pressed="false">Aç / kapat</button>
+                </div>
+                <div class="hint">Ekranı okuma için yumuşatır; ölçüm ve karar akışı devam eder.</div>
+              </div>
+            </div>
+          </details>
+          <details class="settings-group" id="grp-automation" open>
+            <summary class="settings-group-title">Otomasyon</summary>
+            <div class="settings-group-body">
+<div class="panel-box span-side" id="night-box"><div class="box-title">Gece koruması</div>
               <div class="field-grid">
                 <label class="field">Başlangıç saati
                   <input id="sleep-start" type="number" min="0" max="23" placeholder="22" />
@@ -765,11 +799,7 @@
               <span class="hint sleep-sum" id="sleep-summary">kapalı</span>
               <div class="hint">Gece boyunca parlaklık bu tavanın üstüne çıkmaz; 00:00–01:30 dışında %0 yazılmaz.</div>
             </div>
-          </div>
-
-          <div class="asym">
-            <div class="panel-box span-main">
-              <div class="box-title">Uygulamalar</div>
+<div class="panel-box span-main" id="apps-box"><div class="box-title">Uygulamalar</div>
               <label class="field">Video / oyun / PDF — ayar yapılmaz
                 <div class="tag-editor" id="block-editor"></div>
               </label>
@@ -782,10 +812,7 @@
               </div>
               <div class="hint">Ön planda bu uygulamalardan biri varken ayar yapılmaz — bu kural her zaman önde gelir.</div>
             </div>
-
-            <div class="stack-side">
-              <div class="panel-box">
-                <div class="box-title">20-20-20 mola</div>
+<div class="panel-box" id="break-box"><div class="box-title">20-20-20 mola</div>
                 <div class="switch-line">
                   <span>20-20-20 hatırlatıcı</span>
                   <button id="break-switch" class="switch" type="button" role="switch" aria-checked="true"><span class="knob"></span></button>
@@ -793,29 +820,14 @@
                 <div class="hint" id="break-next">sonraki mola: -</div>
                 <div class="hint">Uyarı bir kez çıkar; "Baktım" ya da "Ertele" diyene kadar tekrar etmez.</div>
               </div>
-              <div class="panel-box">
-                <div class="box-title">Okuma profili</div>
-                <div class="switch-line">
-                  <span>Sıcak, kısık okuma görünümü</span>
-                  <button id="read-btn" class="btn-toggle" type="button" aria-pressed="false">Aç / kapat</button>
-                </div>
-                <div class="hint">Ekranı okuma için yumuşatır; ölçüm ve karar akışı devam eder.</div>
-              </div>
-              <div class="panel-box">
-                <div class="box-title">Oyun ve video</div>
+<div class="panel-box" id="game-box"><div class="box-title">Oyun ve video</div>
                 <div class="switch-line">
                   <span>Oyun/video öndeyken parlaklık %100</span>
                   <button id="game-bright" class="switch" type="button" role="switch" aria-checked="true"><span class="knob"></span></button>
                 </div>
                 <div class="hint">Tam ekran oyun, video ya da PDF açıkken ekran tam parlaklığa çıkar; çıkınca eski değere döner. Kilit ekranında uygulanmaz.</div>
               </div>
-            </div>
-          </div>
-
-          <!-- v4.0: Bildirimler. Uygulama ekranı değiştirdiğinde artık
-               söylüyor; kullanıcı bunun ne kadarını görmek istediğini seçer.
-               Varsayılan açık — "otomasyon hissi" bunun üstüne kurulu. -->
-          <div class="panel-box" id="voice-box">
+<div class="panel-box" id="voice-box">
             <div class="box-title">Bildirimler</div>
             <div class="switch-line">
               <span>Yaptıklarımı haber ver</span>
@@ -830,10 +842,12 @@
               <button id="voice-quiet" class="switch" type="button" role="switch" aria-checked="false" aria-label="Sessiz mod"><span class="knob"></span></button>
             </div>
           </div>
-
-          <!-- v2.6: Görünüm artık Gelişmiş'in içinde değil — ürünün kimliği
-               burada (4 düzen × 7 palet). Gelişmiş'te kalırsa kimse bulamaz. -->
-          <div class="panel-box" id="appearance-box">
+            </div>
+          </details>
+          <details class="settings-group" id="grp-look" open>
+            <summary class="settings-group-title">Görünüm</summary>
+            <div class="settings-group-body">
+<div class="panel-box" id="appearance-box">
             <div class="box-title">Görünüm</div>
             <div class="field">
               <span class="field-label">Düzen</span>
@@ -874,10 +888,12 @@
               <div class="accent-picker" id="accent-picker" role="group" aria-label="Vurgu rengi"></div>
             </div>
           </div>
-
-          <!-- v2.10: Kontrol — "bir şey çalışmıyorsa neden" sorusunun cevabı.
-               Gelişmiş'in içine gömülmez: destek yolu, bulunması gerekir. -->
-          <div class="panel-box" id="diag-box">
+            </div>
+          </details>
+          <details class="settings-group" id="grp-system" open>
+            <summary class="settings-group-title">Sistem ve gelişmiş</summary>
+            <div class="settings-group-body">
+<div class="panel-box" id="diag-box">
             <div class="box-title">Kontrol</div>
             <div class="hint">
               Bir şey çalışmıyorsa nedenini burada görürsün: parlaklık okuma ve
@@ -895,8 +911,7 @@
               <span class="hint" id="diag-stamp"></span>
             </div>
           </div>
-
-          <details class="panel-box advanced" id="advanced">
+<details class="panel-box advanced" id="advanced">
             <summary class="box-title">Gelişmiş</summary>
             <div class="advanced-body">
               <div class="switch-line">
@@ -936,8 +951,7 @@
                 <span class="hint">Windows gece ışığı ayar sayfasını açar</span>
               </div>
 
-              <div class="panel-box inner">
-                <div class="box-title">Yedekleme</div>
+              <div class="panel-box inner" id="backup-box"><div class="box-title">Yedekleme</div>
                 <div class="toolbar">
                   <button id="settings-export" class="btn-toggle" type="button">Yedek al</button>
                   <button id="settings-import" class="btn-toggle" type="button">Yedekten geri yükle</button>
@@ -988,6 +1002,8 @@
                   <button id="about-source" class="btn-toggle" type="button" aria-label="Kaynak kodu sayfasını aç">Kaynak kodu</button>
                 </div>
               </div>
+            </div>
+          </details>
             </div>
           </details>
         </section>

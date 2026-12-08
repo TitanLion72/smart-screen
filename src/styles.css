@@ -692,6 +692,117 @@ html[data-template="sahne"].webgl-on .hero-glass {
   }
 }
 
+/* v4.0: gruplu ayarlar + arama. 12 kart tek sütunda kayboluyordu;
+   kullanıcı "gece koruması nerede" diye kart kart geziyordu. */
+.settings-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  flex-wrap: wrap;
+}
+
+.settings-search {
+  flex: 1 1 260px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-standard);
+  background: var(--input);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.settings-search::placeholder {
+  color: var(--text-4);
+}
+
+.settings-search:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.settings-empty {
+  padding: var(--sp-4);
+  border: 1px dashed var(--border-standard);
+  border-radius: var(--r-md);
+  text-align: center;
+}
+
+.settings-group {
+  margin-bottom: var(--sp-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface-1) 60%, transparent);
+}
+
+.settings-group > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.settings-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Aç/kapa oku: üçgen yerine ince bir çizgi döner. */
+.settings-group > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-right: 1.5px solid var(--text-3);
+  border-bottom: 1.5px solid var(--text-3);
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 160ms ease-out;
+}
+
+.settings-group[open] > summary::after {
+  transform: rotate(-135deg) translateY(-2px);
+}
+
+.settings-group-body {
+  padding: 0 var(--sp-3) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* Grup içindeki kartlar kendi çerçevesini taşımaz: grup çerçevesi yeterli.
+   İç içe iki kutu gürültüsü olurdu. */
+.settings-group-body > .panel-box {
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+}
+
+.settings-group-body > .panel-box + .panel-box {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--sp-3);
+}
+
+.settings-group[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-group > summary::after {
+    transition: none;
+  }
+}
+
 .hero-explain {
   grid-column: 1 / -1;
   display: flex;
