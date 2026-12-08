@@ -307,9 +307,24 @@ window.__TAURI_INTERNALS__ = {
         return id;
       }
       case "plugin:event|unlisten": return null;
-      case "plugin:event|emit":
-        window.__emitted.push({ event: args ? args.event : "", payload: args ? args.payload : null });
+      case "plugin:event|emit": {
+        // Gerçek Tauri emit aynı webview'in dinleyicilerine de dağıtır
+        // (listen ile kayıtlı). Eski stub yalnız kaydediyordu; v4.0'da
+        // ss:activity bu yolla panele ulaşınca fark ortaya çıktı.
+        const event = args ? args.event : "";
+        const payload = args ? args.payload : null;
+        window.__emitted.push({ event, payload });
+        for (const l of window.__listeners) {
+          if (l.event === event && l.cb) {
+            try {
+              l.cb({ event, id: l.id, payload });
+            } catch {
+              /* dinleyici hatası testi düşürmesin */
+            }
+          }
+        }
         return null;
+      }
       case "plugin:updater|check": return window.__update;
       // duzeltme (md.10b): Update sınıfı gerçek downloadAndInstall'ı bu
       // komutla çağırır; stub null dönerse kurulum akışı tamamlanır.
@@ -488,6 +503,14 @@ async function run() {
     }
     const bright = await text(page, "#st-bright");
     check(/^%\d+$/.test(bright), "hero", `st-bright dolmadi: "${bright}"`);
+    // v4.0: "ne yaptım" satırı parlaklık yazımından sonra dolmalı.
+    // (Stub brightness_set döner → orchestr voiceEvent yayar → panel basar.)
+    const activity = await text(page, "#hero-activity");
+    check(
+      activity.includes("parlaklığ") || activity.includes("parlaklı"),
+      "activity",
+      `#hero-activity bos kaldi: "${activity}"`,
+    );
     // v2.2: #hero-target ve #next-change SILINDI — tek satir #hero-sub'ta.
     const heroSub = await text(page, "#hero-sub");
     check(

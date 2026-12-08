@@ -664,6 +664,34 @@ html[data-template="sahne"].webgl-on .hero-glass {
    sığmıyordu: hero içeriği kabından 5-80px taşıyordu. Kısa pencerede
    satır tek satıra sıkışır, çok kısa pencerede gizlenir — taşma yerine
    kademeli vazgeçiş. */
+/* v4.0: "ne yaptım" satırı — hero'da, eğrinin üstünde tek satır.
+   Yeni olay gelince görünür, 8 sn sonra soluklaşır; reduced-motion'da
+   geçiş yok (anında son hâl). */
+.hero-activity {
+  grid-column: 1 / -1;
+  min-height: 1.15rem;
+  font-size: 12.5px;
+  font-weight: 430;
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 600ms ease-out;
+  overflow-wrap: anywhere;
+}
+
+.hero-activity.on {
+  opacity: 1;
+}
+
+.hero-activity.fade {
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-activity {
+    transition: none;
+  }
+}
+
 .hero-explain {
   grid-column: 1 / -1;
   display: flex;

@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "node --test src/engine.test.ts src/store.test.ts src/explain.test.ts src/signals.test.ts src/summary.test.ts",
+    "test": "node --test src/engine.test.ts src/store.test.ts src/explain.test.ts src/signals.test.ts src/summary.test.ts src/voice.test.ts",
     "check:tokens": "node tools/check-tokens.mjs",
     "check:security": "node tools/security-check.mjs",
     "check:security:deps": "node tools/security-check.mjs --deps",

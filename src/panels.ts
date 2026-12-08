@@ -32,6 +32,8 @@ import {
   shouldPulse,
 } from "./explain";
 import { barGeometry, todayLine } from "./summary";
+import { activityLine } from "./voice";
+import type { VoiceEvent } from "./voice";
 import {
   FREE_MAX_PROFILES,
   MAX_PROFILES,
@@ -1394,6 +1396,32 @@ function renderExplain(): void {
 let summaryLoadedAt = 0;
 const SUMMARY_REFRESH_MS = 60_000;
 
+/**
+ * "Ne yaptım" satırını yazar (v4.0).
+ *
+ * Uygulama ekranı değiştirdiğinde kullanıcıya tek satırla söyler. Satır
+ * 8 saniye canlı kalır, sonra soluklaşır; yeni olay gelince yeniden parlar.
+ * Sistem bildirimi ayrı (orchestr kararı) — burada yalnız ekran.
+ */
+let activityTimer: number | null = null;
+
+export function renderActivity(e: VoiceEvent): void {
+  const node = document.getElementById("hero-activity");
+  if (!node) return;
+  const line = activityLine(e);
+  if (!line) return;
+
+  node.textContent = line;
+  node.classList.remove("fade");
+  node.classList.add("on");
+
+  if (activityTimer !== null) window.clearTimeout(activityTimer);
+  activityTimer = window.setTimeout(() => {
+    node.classList.add("fade");
+    activityTimer = null;
+  }, 8000);
+}
+
 function renderDaySummary(): void {
   const line = document.getElementById("day-line");
   if (line) line.textContent = todayLine(S.stats);
@@ -2163,11 +2191,18 @@ export function bootWidgets(): void {
   tagAllow = buildTagEditor(el("allow-editor"), S.allowItems, (items) => setAllowList(items));
 
   pfAutolock = bindSwitch(btnEl("pf-autolock"), S.draft.autoLock, (v) => updateDraft({ autoLock: v }));
-  const animSwitch = bindSwitch(btnEl("anim-switch"), S.animations, (v) => void setAnimations(v));
-  // duzeltme v2.4 (inceleme #1): anahtar bir kez bağlanıyordu, renderAll onu
+  const animSwitch = bindSwitch(btnEl("anim-switch"), S.animations, (v) => void setAnimations(v));  // duzeltme v2.4 (inceleme #1): anahtar bir kez bağlanıyordu, renderAll onu
   // tazelemiyordu → okuma profili kapanınca S.animations=false oluyor ama düğme
   // "açık" görünüyordu. Artık render döngüsünde gerçek durumla eşitleniyor.
   animSwitchRef = animSwitch;
+  // v4.0: bildirim ayarları. Anahtarlar doğrudan localStorage'a yazar;
+  // orchestr her olayda okur (tek kaynak, ekstra durum yok).
+  bindSwitch(btnEl("voice-switch"), getSetting("voiceNotify", "1") === "1", (v) => {
+    setSetting("voiceNotify", v ? "1" : "0");
+  });
+  bindSwitch(btnEl("voice-quiet"), getSetting("voiceQuiet", "0") === "1", (v) => {
+    setSetting("voiceQuiet", v ? "1" : "0");
+  });
   // duzeltme v2.2 (madde 6): mola hatırlatıcısı aç/kapa artık toast ile de görünür.
   bindSwitch(btnEl("break-switch"), S.breakEnabled, (v) => {
     setBreakEnabled(v);

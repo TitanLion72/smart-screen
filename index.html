@@ -415,9 +415,13 @@
                  metin ile eğrinin altında; üstteki ölü alanı doldurur. -->
             <div class="hero-explain" id="hero-explain">
               <span class="dot" id="dot-fresh" aria-hidden="true"></span>
-              <span id="explain-line" aria-live="polite">—</span>
-              <span class="explain-fresh" id="fresh-line">—</span>
+              <span id="explain-line" aria-live="polite">-</span>
+              <span class="explain-fresh" id="fresh-line">-</span>
             </div>
+            <!-- v4.0: "ne yaptım" satırı. Uygulama ekranı değiştirdiğinde
+                 burada tek satır belirir ve 8 sn sonra soluklaşır. Sistem
+                 bildirimi kapalıysa bile kullanıcı ne olduğunu görür. -->
+            <div class="hero-activity" id="hero-activity" aria-live="polite"></div>
             <div class="hero-curve-side" aria-hidden="true">
               <!-- Tek eğri: gün boyunca ekran sarılığı. Çapa noktaları backend'in
                    warmth_auto eğrisinden gelir (gerçek veri, uydurma değil).
@@ -805,6 +809,25 @@
                 </div>
                 <div class="hint">Tam ekran oyun, video ya da PDF açıkken ekran tam parlaklığa çıkar; çıkınca eski değere döner. Kilit ekranında uygulanmaz.</div>
               </div>
+            </div>
+          </div>
+
+          <!-- v4.0: Bildirimler. Uygulama ekranı değiştirdiğinde artık
+               söylüyor; kullanıcı bunun ne kadarını görmek istediğini seçer.
+               Varsayılan açık — "otomasyon hissi" bunun üstüne kurulu. -->
+          <div class="panel-box" id="voice-box">
+            <div class="box-title">Bildirimler</div>
+            <div class="switch-line">
+              <span>Yaptıklarımı haber ver</span>
+              <button id="voice-switch" class="switch" type="button" role="switch" aria-checked="true" aria-label="Yaptıklarımı haber ver"><span class="knob"></span></button>
+            </div>
+            <div class="hint">
+              Parlaklık, tema ya da dondurma değiştiğinde tek satır söylerim.
+              Rutin dakikalık tur bildirim üretmez, aynı olay 15 dakikada bir kez haber verilir.
+            </div>
+            <div class="switch-line">
+              <span>Sessiz mod — yalnız uygulamada göster</span>
+              <button id="voice-quiet" class="switch" type="button" role="switch" aria-checked="false" aria-label="Sessiz mod"><span class="knob"></span></button>
             </div>
           </div>
 

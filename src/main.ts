@@ -23,6 +23,7 @@ import { initScene } from "./scene";
 import { getSetting, setSetting } from "./store";
 import { POLL_MS, eventAllowed, idleBucket, watchStep } from "./signals";
 import type { Signal } from "./signals";
+import type { VoiceEvent } from "./voice";
 import { toast } from "./toast";
 import { PURCHASE_URL, DESIGN_THEMES } from "./catalog";
 
@@ -304,6 +305,12 @@ function wireFlyoutBridge(): void {
     lastEventTickMs = now;
     void O.tick("olay");
     void O.refreshMonitorList();
+  });
+
+  // v4.0: "ne yaptım" satırı. Orchestr olayı yayar, panel basar.
+  // Dinleyici burada çünkü `panels` DOM'un tek sahibi, `orchestr` DOM'suz.
+  void listen<VoiceEvent>("ss:activity", (ev) => {
+    if (ev.payload) P.renderActivity(ev.payload);
   });
 
   void listen<{ action: string; value?: number; arg?: string }>("ss:action", (ev) => {

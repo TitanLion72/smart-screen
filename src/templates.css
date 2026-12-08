@@ -1449,6 +1449,12 @@ body::after {
   padding: 4px 0;
 }
 
+/* v4.0: yeni "ne yaptım" satırı dergi bütçesini 16px aşıyordu. Dergi zaten
+   `hero-explain`i gizliyor (aynı bilgi farklı yerde); bu satır da gizlenir. */
+[data-template="dergi"] .hero-activity {
+  display: none;
+}
+
 [data-template="dergi"] .span-side > .box-title {
   margin-bottom: 2px;
 }

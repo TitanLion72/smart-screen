@@ -42,6 +42,8 @@ import {
 } from "./engine";
 import type { LightLevel, Tone, WriteRecord } from "./engine";
 import { toast } from "./toast";
+import { say, shouldNotify } from "./voice";
+import type { VoiceEvent, VoiceKind } from "./voice";
 import {
   FREE_MAX_PROFILES,
   MAX_PROFILES,
@@ -1721,12 +1723,15 @@ async function runTick(reason: string): Promise<void> {
   S.lastAct = tickAt;
   if (woke) {
     log("sistem uykudan döndü — monitörler ve sarılık yeniden yükleniyor", "ok");
+    void voiceEvent("wake");
     await refreshMonitorList();
     // Sarılık sıfırlanmış olabilir; kuvvetle yeniden yaz (hız sınırını atla).
     await applyWarmth(true);
     // Kamera önbelleği saatler öncesine ait: bir sonraki ölçüm taze olsun.
     S.lastCam = null;
   }
+  // v4.0: dondurma bitişini yakalamak için önceki turun nedenini sakla.
+  const prevFreeze = S.freezeReason;
   S.freezeReason = null;
   if (isPaused()) {
     // Oyun/video %100 parlaklığa çıkardıysa duraklatma onu geri almalı;
@@ -1806,6 +1811,7 @@ async function runTick(reason: string): Promise<void> {
         log("ayar yapılmadı: video/oyun uygulaması önde (" + exe + ")", "warn");
       }
       S.freezeReason = "uygulama: " + exe;
+      void voiceEvent("freeze", { detail: exe });
       resetPending();
       await refresh();
       return;
@@ -1818,6 +1824,7 @@ async function runTick(reason: string): Promise<void> {
         await diskLog(`donduruldu ${why}`, 0, S.lastAppliedBright, S.appliedKey ?? "-", "-", "-");
         log("ayar yapılmadı: " + why, "warn");
         S.freezeReason = why;
+        void voiceEvent("freeze", { detail: exe ?? undefined });
         resetPending();
         await refresh();
         return;
@@ -1825,6 +1832,9 @@ async function runTick(reason: string): Promise<void> {
     }
     // Buraya geldiysek oyun/video bitti: boost açıksa eski değere dön.
     await gameBoostOff();
+    if (prevFreeze && !S.freezeReason) {
+      void voiceEvent("resume", { detail: prevFreeze.replace(/^uygulama: /, "").split(" (")[0] });
+    }
 
     const now = new Date();
     const hour = now.getHours();
@@ -2068,6 +2078,7 @@ async function runTick(reason: string): Promise<void> {
         S.lastPendingNote = null;
         resetPending();
         log(`tema değişti: ${name}`, "ok");
+        void voiceEvent("theme", { detail: name });
         themeChanged = true;
       } else if (S.lastPendingNote !== key) {
         S.lastPendingNote = key;
@@ -2118,6 +2129,7 @@ async function runTick(reason: string): Promise<void> {
             appliedNow = Math.round(verified || next);
             wroteBright = true;
             log(`parlaklık %${current} → %${appliedNow}`, "ok");
+            void voiceEvent("brightness", { from: current, to: appliedNow });
           } catch (e) {
             const msg = String(e);
             if (brightWarned !== msg) {
@@ -2204,6 +2216,46 @@ async function runTick(reason: string): Promise<void> {
 
 function appliedKeySafe(): string {
   return S.appliedKey ?? "";
+}
+
+// ---------- "ne yaptım" sesi (v4.0) ----------
+
+/** Tür başına son sistem bildirimi zamanı — 15 dk kuralı için. */
+const lastNotifyAt: Record<VoiceKind, number> = {
+  brightness: 0,
+  theme: 0,
+  freeze: 0,
+  resume: 0,
+  wake: 0,
+  monitor: 0,
+  warmth: 0,
+};
+
+/**
+ * Uygulama bir şey yaptığında çağrılır: hero'da tek satır gösterir ve
+ * (ayar açıksa, aynı tür 15 dk içinde bildirilmediyse) sistem bildirimi atar.
+ *
+ * Kural: rutin dakikalık tur buradan GEÇMEZ — yalnız gerçek olaylar
+ * (değişim, dondurma, uyanma, monitör) buraya gelir. Yoksa her dakika
+ * bildirim çıkardı.
+ */
+async function voiceEvent(kind: VoiceKind, opts: { detail?: string; from?: number; to?: number } = {}): Promise<void> {
+  const e: VoiceEvent = { kind, now: Date.now(), ...opts };
+  // Ekran satırı her zaman (bildirim ayarından bağımsız): kullanıcı zaten
+  // uygulamanın içinde, gürültü değil.
+  emit("ss:activity", e);
+  const enabled = getSetting("voiceNotify", "1") === "1";
+  const quiet = getSetting("voiceQuiet", "0") === "1";
+  if (!shouldNotify(e, lastNotifyAt, { enabled, quiet })) return;
+  const { title, body } = say(e);
+  if (!body) return;
+  lastNotifyAt[kind] = e.now;
+  if (!S.notifyReady) return;
+  try {
+    await sendNotification({ title, body });
+  } catch {
+    /* bildirim kanalı yoksa sessizce geç: ekran satırı zaten gösterildi */
+  }
 }
 
 // ---------- 20-20-20 ----------
