@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>smart-screen — Settings (v9)</title>
+<style>
+  :root{
+    --surround:#070A0C;
+    --chassis:#171F24;
+    --chassis-hi:#1B252A;
+    --recess:#0B1013;
+    --mint:#50E4C5;
+    --amber:#F0A85C;
+    --ref:#C7D2DC;
+    --text:#E5EDF0;
+    --text-2:#A8B5BE;
+    --text-3:#9AAAB4;
+    --text-4:#6B777E;
+    --hair:#2B353D;
+    --hair-soft:rgba(255,255,255,.045);
+    --num:"Geist Mono","JetBrains Mono",ui-monospace,monospace;
+    --sans:"Geist","Inter",system-ui,-apple-system,sans-serif;
+
+    /* akışkan iskelet — hem genişliğe hem yüksekliğe bağlı */
+    --pad:clamp(32px, 4vw, 92px);
+    --dial:clamp(280px, min(24vw, 42vh), 560px);
+    --gap:clamp(16px, 1.6vw, 32px);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--surround);color:var(--text);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;overflow:hidden;
+    display:flex;flex-direction:column;
+  }
+
+  /* ── ARKA PLAN: ışık yönü + alıcı yüzey (Codex) ─────────────────
+     Üst-sol tarafta ekran dışı bir ışık; sağ-altta yansıyan zayıf ışık;
+     sabit vinyet. Ufuk çizgisi YOK (raf hissi vermesin).
+     Hareket: yalnız açılışta üst-sol katman 88% → 100%, 2400ms, bir kez. */
+  .ambient{position:fixed;inset:0;pointer-events:none;z-index:0}
+  .ambient::before{
+    content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(74% 84% at -6% 12%,
+        rgba(101,116,126,.18) 0%, rgba(101,116,126,.12) 38%,
+        rgba(101,116,126,.04) 70%, transparent 100%);
+    opacity:1;
+    animation:settle 2400ms cubic-bezier(.22,.61,.36,1) both;
+  }
+  @keyframes settle{from{opacity:.88}to{opacity:1}}
+  .ambient::after{
+    content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(80% 50% at 67% 103%,
+        rgba(123,137,144,.12) 0%, rgba(123,137,144,.07) 45%, transparent 100%),
+      radial-gradient(78% 82% at 46% 42%,
+        transparent 55%, rgba(0,0,0,.12) 80%, rgba(0,0,0,.27) 100%);
+  }
+  .grain{position:fixed;inset:0;pointer-events:none;opacity:.03;z-index:9;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='150' height='150'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/></filter><rect width='150' height='150' filter='url(%23n)'/></svg>");
+  }
+
+  /* ── üst şerit ───────────────────────────────────────────────── */
+  .header{
+    flex:none;height:56px;
+    width:calc(100% - 2 * var(--pad));max-width:2200px;margin:0 auto;
+    display:flex;align-items:center;justify-content:space-between;
+    position:relative;z-index:4;padding-top:8px;
+  }
+  .brand{display:flex;align-items:center;gap:11px}
+  .mark{width:11px;height:11px;border-radius:50%;flex:none;
+    background:radial-gradient(circle at 34% 30%,#fff,#9FB3BC 45%,#5A6A73);
+    box-shadow:0 0 0 1px rgba(255,255,255,.10), 0 0 12px rgba(199,210,220,.20);}
+  .brand-name{font-size:15px;font-weight:600;letter-spacing:-.01em}
+  .nav{display:flex;gap:2px}
+  .nav button{
+    border:0;background:none;color:var(--text-4);font-family:inherit;
+    font-size:13px;font-weight:500;padding:9px 14px;border-radius:8px;cursor:pointer;
+    transition:color 140ms cubic-bezier(.2,0,.2,1), background 140ms cubic-bezier(.2,0,.2,1);
+  }
+  .nav button:hover{color:var(--text-2)}
+  .nav button.on{color:var(--text);background:rgba(255,255,255,.055);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+
+  /* ── şasi: ekranı DOLDURUR ───────────────────────────────────── */
+  .chassis{
+    flex:1 1 auto;min-height:0;
+    /* ultrawide'de sonsuza yayılmasın: enstrüman ölçülü kalır.
+       max-width + yatay padding aynı anda: kenara yapışmaz. */
+    width:calc(100% - 2 * var(--pad));
+    max-width:2200px;
+    margin:6px auto 0;
+    background:linear-gradient(180deg,var(--chassis-hi),var(--chassis));
+    border-radius:20px;
+    /* ÜÇ gölge (Codex): yakın kenar (keskin), yönlü düşen (sağ-alt),
+       geniş yumuşak yayılım. Renkli gölge YOK - soğuk ton zeminin işi. */
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,.055),
+      0 1px 0 rgba(255,255,255,.06) inset,
+      0 3px 8px -2px rgba(0,0,0,.48),
+      14px 24px 46px -9px rgba(0,0,0,.55),
+      28px 48px 96px -20px rgba(0,0,0,.46);
+    display:grid;
+    /* akışkan bandlar: sahne esner, kontrol ve geçmiş sabit */
+    grid-template-rows:minmax(0,1fr) clamp(120px,12.5vh,150px) clamp(88px,9vh,110px);
+    grid-template-areas:"stage" "controls" "history";
+    overflow:hidden;position:relative;z-index:3;
+    animation:rise 220ms cubic-bezier(.16,1,.3,1) both;
+  }
+  @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  /* sahne: sol esner, sağ sabit oran */
+  .stage{grid-area:stage;display:grid;
+    grid-template-columns:minmax(0,1fr) 1px clamp(430px,32vw,560px);
+    min-height:0}
+  .divider{background:linear-gradient(180deg,transparent,var(--hair) 8%,var(--hair) 92%,transparent)}
+
+  /* ── SOL: kadran ─────────────────────────────────────────────── */
+  .brightness{
+    padding:clamp(20px,2vh,30px) clamp(22px,2vw,34px) 0;
+    display:flex;flex-direction:column;min-height:0;
+  }
+  .sec-label{font-size:13px;font-weight:550;color:var(--text-2);letter-spacing:0}
+
+  .well-wrap{flex:1 1 auto;display:flex;align-items:center;justify-content:center;
+    min-height:0;padding:8px 0}
+  .well{
+    position:relative;width:var(--dial);height:var(--dial);border-radius:50%;flex:none;
+    background:radial-gradient(circle at 50% 42%,#141B20 0%,#0C1216 58%,#080D10 100%);
+    box-shadow:
+      inset 1.5px 1.5px 0 rgba(255,255,255,.09),
+      inset -1px -1px 0 rgba(0,0,0,.6),
+      inset 0 4px 8px rgba(0,0,0,.55),
+      0 3px 0 rgba(0,0,0,.5),
+      0 0 0 1px rgba(255,255,255,.05),
+      0 14px 30px rgba(0,0,0,.4);
+  }
+  .well::after{content:"";position:absolute;left:12%;right:12%;bottom:-3px;height:3px;
+    border-radius:0 0 50% 50%/0 0 100% 100%;
+    background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0));}
+  .cover{position:absolute;inset:0;border-radius:50%;pointer-events:none;
+    background:linear-gradient(168deg,rgba(255,255,255,.065),rgba(255,255,255,.012) 46%,transparent 72%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.14);}
+  .cover::before{content:"";position:absolute;left:20%;top:1px;width:60%;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);}
+  .well svg{position:absolute;inset:0;width:100%;height:100%}
+  .readout{position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:4px;text-align:center;padding:24px}
+  .num{font-family:var(--num);font-weight:500;line-height:.98;
+    letter-spacing:-.045em;color:var(--text);font-variant-numeric:tabular-nums;
+    /* kadran çapına göre ölçeklenir */
+    font-size:calc(var(--dial) * .225)}
+  .target{font-family:var(--num);font-size:13px;line-height:18px;color:var(--ref);opacity:.9}
+  .target .d{display:inline-block;width:9px;height:9px;margin-right:7px;
+    border:1px solid var(--ref);transform:rotate(45deg) translateY(-1px);
+    vertical-align:1px;opacity:.9}
+
+  .automation{flex:none;display:flex;align-items:baseline;gap:10px;
+    margin:0 0 clamp(14px,2vh,24px);padding-top:14px;
+    border-top:1px solid var(--hair-soft)}
+  .auto-state{font-size:14px;font-weight:500}
+  .auto-state .dot{display:inline-block;width:6px;height:6px;border-radius:50%;
+    background:var(--mint);margin-right:8px;vertical-align:1px;
+    box-shadow:0 0 8px rgba(80,228,197,.7)}
+  .auto-why{font-size:13px;color:var(--text-2)}
+
+  /* ── SAĞ: üç bölge; orta bölge esner, baş/son sabit ── */
+  .side{
+    display:flex;flex-direction:column;min-height:0;
+    padding:clamp(20px,2vh,30px) clamp(22px,2vw,34px);
+    overflow:hidden;
+  }
+  .side > .room{flex:none}
+  .side > .zone-sep{flex:none}
+  /* mola bölgesi kalan yüksekliği alır; başlık+ray+eylemler TEK blok olarak
+     dikeyde ortalanır (aralarında kopukluk olmaz, boşluk iki yana dağılır) */
+  .side > .breaks{flex:1 1 auto;display:flex;flex-direction:column;
+    justify-content:center;min-height:0}
+  .side > .profile{flex:none}
+
+  .room .sec-label{margin-bottom:6px}
+  .room-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .room-val{font-size:clamp(16px,1.3vh,20px);font-weight:600}
+  .room-src{font-family:var(--num);font-size:clamp(12px,1vh,14px);color:var(--text-3)}
+  .sampler{display:flex;align-items:center;gap:8px;margin-top:7px;
+    font-family:var(--num);font-size:clamp(11.5px,.95vh,13px);color:var(--text-4)}
+  .sampler i{width:8px;height:8px;border-radius:50%;background:var(--mint);opacity:.9;flex:none}
+
+  /* bölge ayırıcı: hairline, boşluk esnek */
+  .zone-sep{height:1px;background:var(--hair);margin:clamp(14px,2.2vh,26px) 0}
+
+  .rail-head{display:flex;align-items:flex-end;justify-content:space-between;
+    margin-bottom:10px}
+  .rail-time{font-family:var(--num);font-size:clamp(30px,2.2vh,38px);font-weight:500;
+    line-height:1.15;letter-spacing:-.02em}
+  .rail-unit{font-family:var(--num);font-size:clamp(11px,.95vh,13px);color:var(--text-4);margin-left:6px}
+
+  .rail{width:100%;height:clamp(88px,7.6vh,128px);border-radius:10px;position:relative;
+    background:linear-gradient(170deg,rgba(255,255,255,.06),rgba(255,255,255,.015));
+    -webkit-backdrop-filter:blur(18px) saturate(115%);
+    backdrop-filter:blur(18px) saturate(115%);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.13),
+      inset 0 0 0 1px rgba(255,255,255,.06),
+      0 3px 0 rgba(0,0,0,.55),
+      0 10px 22px rgba(0,0,0,.35);
+    padding:16px 30px;display:flex;flex-direction:column;justify-content:center;gap:11px}
+  .rail-rail{height:1px;background:linear-gradient(90deg,transparent,rgba(199,210,220,.30) 6%,rgba(199,210,220,.30) 94%,transparent);
+    transition:transform 480ms cubic-bezier(.2,.75,.25,1)}
+  .rail-channel{display:flex;gap:4px;height:8px;align-items:stretch}
+  .seg{flex:1;border-radius:1px;background:rgba(255,255,255,.075);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+    transition:background 100ms linear, box-shadow 100ms linear}
+  .seg.on{background:linear-gradient(180deg,rgba(199,210,220,.95),rgba(199,210,220,.75));
+    box-shadow:0 0 10px rgba(199,210,220,.35)}
+  .seg.now{background:linear-gradient(180deg,var(--mint),rgba(80,228,197,.7));
+    box-shadow:0 0 12px rgba(80,228,197,.55)}
+
+  .rail-actions{display:flex;gap:8px;margin-top:12px}
+  .rail-actions .btn:first-child{flex:1;justify-content:center}
+
+  .btn{height:40px;padding:0 16px;border-radius:9px;font-family:inherit;font-size:13px;
+    font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:8px;
+    border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.045);color:var(--text);
+    transition:background 140ms cubic-bezier(.2,0,.2,1), border-color 140ms}
+  .btn:hover{background:rgba(255,255,255,.08)}
+  .btn.ghost{background:none;color:var(--text-2)}
+  .btn.key{background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.045));
+    box-shadow:0 3px 5px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.14);
+    transition:transform 90ms ease-out, box-shadow 90ms ease-out}
+  .btn.key:active{transform:translateY(2px);
+    box-shadow:0 1px 2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.10)}
+
+  /* profil: kalan alanı doldurur, içeriği üstte kalır */
+  .profile{flex:0 0 auto}
+  .pf-head{display:flex;align-items:baseline;justify-content:space-between}
+  .pf-link{font-size:12px;font-weight:500;color:var(--text-3);background:none;border:0;
+    font-family:inherit;cursor:pointer;padding:2px 4px;border-radius:5px;transition:color 140ms}
+  .pf-link:hover{color:var(--mint)}
+  .pf-name-row{display:flex;align-items:center;gap:10px;margin:8px 0 6px}
+  .pf-name{font-size:clamp(21px,1.7vh,27px);font-weight:600;letter-spacing:-.01em}
+  .pf-badge{font-family:var(--num);font-size:10.5px;color:var(--mint);
+    border:1px solid rgba(80,228,197,.30);border-radius:99px;padding:3px 8px;
+    background:rgba(80,228,197,.07)}
+  .pf-rows{display:flex;flex-direction:column}
+  .pf-row{display:flex;align-items:center;justify-content:space-between;
+    height:clamp(36px,3.1vh,52px);border-top:1px solid var(--hair-soft)}
+  .pf-row:first-child{border-top:none}
+  .pf-row .k{font-size:12px;font-weight:500;color:var(--text-3)}
+  .pf-row .v{font-family:var(--num);font-size:12.5px;color:var(--text)}
+
+  /* ── kontrol bandı ───────────────────────────────────────────── */
+  .controls{grid-area:controls;border-top:1px solid var(--hair);
+    display:grid;
+    grid-template-columns:clamp(130px,10vw,160px) clamp(84px,7vw,100px)
+                        minmax(0,1.15fr) minmax(0,1fr);
+    gap:var(--gap);align-items:center;
+    padding:0 clamp(22px,2vw,34px)}
+  .ctrl{display:flex;flex-direction:column;gap:9px;min-width:0}
+  .ctrl .sec-label{font-size:12px;font-weight:500;color:var(--text-3)}
+  .seg{display:inline-flex;background:var(--recess);border-radius:9px;padding:3px;
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+  .seg button{border:0;background:none;color:var(--text-4);font-family:inherit;
+    font-size:12.5px;font-weight:500;padding:8px 15px;border-radius:7px;cursor:pointer;
+    transition:all 140ms cubic-bezier(.2,0,.2,1)}
+  .seg button.on{background:rgba(255,255,255,.08);color:var(--text);
+    box-shadow:0 1px 0 rgba(255,255,255,.10) inset,0 1px 3px rgba(0,0,0,.4)}
+
+  .pause-btn{height:38px;padding:0 14px}
+  .pause-btn .ic{width:9px;height:9px;display:inline-block;
+    border-left:2px solid currentColor;border-right:2px solid currentColor}
+
+  .bright-head{display:flex;align-items:baseline;justify-content:space-between}
+  .bright-val{font-family:var(--num);font-size:30px;font-weight:500;line-height:34px;
+    letter-spacing:-.02em}
+  .slider{position:relative;height:40px;display:flex;align-items:center;cursor:pointer}
+  .track{position:relative;width:100%;height:6px;border-radius:3px;
+    background:var(--recess);box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
+  .fill{position:absolute;left:0;top:0;height:6px;border-radius:3px;
+    background:linear-gradient(90deg,rgba(80,228,197,.55),var(--mint));
+    box-shadow:0 0 10px rgba(80,228,197,.30)}
+  .thumb{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;
+    transform:translate(-50%,-50%);
+    background:linear-gradient(180deg,#fff,#C7D2DC);
+    box-shadow:0 2px 5px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.3)}
+  .bright-foot{display:flex;justify-content:space-between;
+    font-family:var(--num);font-size:11px;color:var(--text-4)}
+
+  .temp-head{display:flex;align-items:baseline;gap:10px}
+  .temp-val{font-family:var(--num);font-size:30px;font-weight:500;line-height:34px;
+    letter-spacing:-.02em}
+  .temp-val small{font-size:12px;color:var(--text-4);margin-left:3px;font-weight:400}
+  .temp-pct{font-family:var(--num);font-size:11px;color:var(--text-4)}
+  .temp-cover{position:relative;width:min(260px,100%);height:8px;border-radius:4px;margin-top:2px}
+  .temp-scale{position:absolute;inset:0;border-radius:4px;
+    background:linear-gradient(90deg,#8FB4CC,#DCE6EC 38%,#F5E6D2 66%,var(--amber))}
+  .temp-cover::before{content:"";position:absolute;inset:0;border-radius:4px;
+    background:linear-gradient(180deg,rgba(255,255,255,.35),transparent 55%,rgba(0,0,0,.25));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.45), inset 0 -1px 0 rgba(0,0,0,.35)}
+  .temp-mark{position:absolute;top:-4px;width:2px;height:16px;left:44%;
+    background:var(--text);border-radius:1px;box-shadow:0 0 8px rgba(255,255,255,.5);z-index:2}
+  .temp-ends{display:flex;justify-content:space-between;width:min(260px,100%);
+    font-family:var(--num);font-size:10.5px;color:var(--ref);opacity:.7;margin-top:6px}
+
+  /* ── geçmiş ──────────────────────────────────────────────────── */
+  .history{grid-area:history;border-top:1px solid var(--hair);
+    padding:clamp(10px,1.2vh,14px) clamp(22px,2vw,34px);
+    display:flex;flex-direction:column;min-height:0}
+  .history-head{display:flex;align-items:center;justify-content:space-between;
+    margin-bottom:5px;flex:none}
+  .history-legend{display:flex;align-items:center;gap:14px;
+    font-family:var(--num);font-size:11px;color:var(--text-4)}
+  .history-legend .sw{display:inline-block;width:10px;height:8px;
+    background:rgba(199,210,220,.10);border-radius:1px;margin-right:5px;vertical-align:1px}
+  .plot{flex:1 1 auto;min-height:0;position:relative}
+  .plot svg{width:100%;height:100%;display:block}
+  .axis{flex:none;display:flex;justify-content:space-between;
+    font-family:var(--num);font-size:10.5px;color:var(--text-4);margin-top:3px}
+
+  .footnote{flex:none;height:44px;
+    width:calc(100% - 2 * var(--pad));max-width:2200px;margin:0 auto;
+    display:flex;align-items:center;justify-content:space-between;
+    font-family:var(--num);font-size:11px;color:var(--text-4)}
+  .footnote.probe{color:#5A6A73}
+
+  @media (prefers-reduced-motion:reduce){
+    .chassis{animation:none}
+    .rail-rail,.seg,.btn,.seg button,.nav button{transition:none}
+  }
+
+  /* ══ YÜKSEKLİK UYARLAMASI ═══════════════════════════════════════
+     1366×768 ve 1280×720 gibi laptop ekranlarında dikey alan yetmiyor;
+     1024×768'de ise genişlik daralıyor. İçerik ölçeği kademeli küçülür,
+     hiçbir bölge taşmaz. Sıra: 860 → 820 → 760 → 700 → 640 px. */
+  @media (max-height: 900px){
+    .rail{height:80px;padding:14px 28px;gap:9px}
+    .pf-row{height:33px}
+    .rail-time{font-size:27px;line-height:32px}
+  }
+
+  @media (max-height: 830px){
+    .side{padding-top:16px;padding-bottom:16px}
+    .zone-sep{margin:12px 0}
+    .room .sec-label{margin-bottom:4px}
+    .sampler{margin-top:5px}
+    .rail{height:72px;padding:12px 26px;gap:8px}
+    .rail-head{margin-bottom:8px}
+    .rail-time{font-size:24px;line-height:28px}
+    .rail-actions{margin-top:10px}
+    .rail-actions .btn{height:36px;font-size:12.5px}
+    .pf-name-row{margin:5px 0 4px}
+    .pf-name{font-size:19px}
+    .pf-row{height:30px}
+    .pf-row .k{font-size:11.5px}
+    .pf-row .v{font-size:12px}
+    .btn{height:36px}
+    .pause-btn{height:34px}
+    .controls{grid-template-rows:none}
+    .bright-val,.temp-val{font-size:26px;line-height:30px}
+    .ctrl{gap:7px}
+  }
+
+  @media (max-height: 760px){
+    .header{height:48px}
+    .chassis{grid-template-rows:minmax(0,1fr) clamp(104px,13vh,124px) clamp(72px,9vh,90px)}
+    .side{padding-top:12px;padding-bottom:12px}
+    .zone-sep{margin:9px 0}
+    .rail{height:64px;padding:10px 22px;gap:7px}
+    .rail-time{font-size:21px;line-height:24px}
+    .rail-channel{height:7px}
+    .rail-actions{margin-top:8px}
+    .rail-actions .btn{height:33px;font-size:12px;padding:0 12px}
+    .pf-name{font-size:17px}
+    .pf-name-row{margin:4px 0 2px}
+    .pf-row{height:27px}
+    .pf-badge{font-size:10px;padding:2px 6px}
+    .room-val{font-size:15px}
+    .num{font-size:calc(var(--dial) * .24)}
+    .automation{padding-top:10px;margin-bottom:12px}
+    .auto-state{font-size:13px}
+    .auto-why{font-size:12px}
+    .controls{padding:0 clamp(18px,2vw,28px);gap:clamp(12px,1.2vw,22px)}
+    .bright-val,.temp-val{font-size:23px;line-height:27px}
+    .slider{height:34px}
+    .temp-cover{height:7px}
+    .history{padding-top:8px;padding-bottom:8px}
+    .footnote{height:34px;font-size:10.5px}
+  }
+
+  @media (max-height: 700px){
+    .chassis{grid-template-rows:minmax(0,1fr) clamp(96px,12vh,110px) clamp(64px,8vh,78px)}
+    .rail{height:56px;padding:8px 20px;gap:6px}
+    .rail-time{font-size:19px;line-height:22px}
+    .rail-rail{display:none}          /* en sıkı modda raylar gider, dilimler kalır */
+    .rail-actions .btn{height:30px;font-size:11.5px}
+    .pf-row{height:24px}
+    .pf-row:nth-child(3){display:none} /* en az kritik satır: brightness offset */
+    .pf-name{font-size:16px}
+    .num{font-size:calc(var(--dial) * .26)}
+    .room .sec-label,.sec-label{font-size:12px}
+    .automation{padding-top:8px;margin-bottom:10px}
+    .bright-val,.temp-val{font-size:21px;line-height:25px}
+    .temp-ends,.bright-foot{font-size:10px}
+  }
+
+  /* 640px altı: sahne iki kolonu tutamaz, kadran küçülür */
+  @media (max-height: 640px){
+    .chassis{grid-template-rows:minmax(0,1fr) clamp(88px,11vh,100px) 0}
+    .history{display:none}
+    .footnote{height:28px}
+    .rail{height:48px}
+    .rail-actions{display:none}       /* yer yoksa eylemler sahne altına taşınır */
+    .pf-row:nth-child(2){display:none}
+  }
+
+  /* ══ GENİŞLİK UYARLAMASI ════════════════════════════════════════ */
+  @media (max-width: 1200px){
+    .stage{grid-template-columns:minmax(0,1fr) 1px clamp(360px,34vw,440px)}
+    .controls{grid-template-columns:clamp(112px,11vw,140px) clamp(76px,8vw,92px)
+                             minmax(0,1.2fr) minmax(0,1fr)}
+    :root{--dial:clamp(260px,26vw,360px)}
+  }
+
+  @media (max-width: 980px){
+    /* dar pencere: kontrol bandı iki satıra iner — yüksekliği de artmalı */
+    .stage{grid-template-columns:minmax(0,1fr) 1px clamp(320px,36vw,400px)}
+    .chassis{grid-template-rows:minmax(0,1fr) auto clamp(72px,9vh,90px)}
+    .controls{grid-template-columns:1fr 1fr;grid-auto-rows:auto;
+      padding:12px clamp(16px,2vw,22px);gap:12px 18px}
+    :root{--dial:clamp(200px,30vw,300px)}
+    .history-legend span:last-child{display:none}
+  }
+
+  /* çok kısa + dar: kontrol bandını tek satıra sıkıştır, geçmişi kaldır */
+  @media (max-width: 980px) and (max-height: 660px){
+    .chassis{grid-template-rows:minmax(0,1fr) auto 0}
+    .history{display:none}
+    .controls{grid-template-columns:repeat(4,minmax(0,1fr));
+      padding:8px clamp(14px,2vw,20px);gap:10px 14px}
+    .ctrl{gap:5px}
+    .slider{height:28px}
+    .bright-foot{display:none}
+    .temp-ends{display:none}
+    .temp-cover{height:6px}
+    .temp-val,.bright-val{font-size:19px;line-height:22px}
+    .pause-btn{height:30px;font-size:12px}
+    .seg button{padding:6px 11px;font-size:12px}
+    .footnote{height:26px;font-size:10px}
+  }
+
+  .set-layout{grid-area:stage;display:grid;
+    grid-template-columns:clamp(220px,17vw,280px) 1px minmax(0,1fr);min-height:0}
+  /* segment: profillerdeki .pd-seg ile aynı dil (bu dosyada tanımlı olmalı) */
+  .pd-seg{display:inline-flex;background:var(--recess);border-radius:9px;padding:3px;
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.5);width:100%}
+  .pd-seg button{flex:1;border:0;background:none;color:var(--text-4);font-family:inherit;
+    font-size:12px;font-weight:500;padding:7px 8px;border-radius:7px;cursor:pointer;
+    transition:all 140ms cubic-bezier(.2,0,.2,1)}
+  .pd-seg button.on{background:rgba(255,255,255,.08);color:var(--text);
+    box-shadow:0 1px 0 rgba(255,255,255,.10) inset,0 1px 3px rgba(0,0,0,.4)}
+  .set-rail{padding:clamp(20px,2vh,30px) 18px clamp(20px,2vh,30px) clamp(22px,2vw,34px);
+    display:flex;flex-direction:column;min-height:0}
+  .set-search{display:flex;align-items:center;gap:9px;height:34px;padding:0 11px;
+    border-radius:9px;background:var(--recess);
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.5);
+    border:1px solid rgba(255,255,255,.05);margin-bottom:16px;flex:none}
+  .set-search input{flex:1;min-width:0;background:none;border:0;color:var(--text);
+    font-family:inherit;font-size:12.5px;outline:none}
+  .set-search input::placeholder{color:var(--text-4)}
+  .set-search svg{width:13px;height:13px;flex:none;opacity:.5}
+  .set-groups{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;overflow:hidden}
+  .set-group{display:flex;align-items:center;justify-content:space-between;
+    padding:10px 11px;border-radius:9px;cursor:pointer;
+    font-size:13px;color:var(--text-2);
+    transition:background 140ms cubic-bezier(.2,0,.2,1), color 140ms}
+  .set-group:hover{background:rgba(255,255,255,.03);color:var(--text)}
+  .set-group.on{background:rgba(255,255,255,.055);color:var(--text);font-weight:550;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+  .set-group .n{font-family:var(--num);font-size:11px;color:var(--text-4)}
+
+  .set-detail{padding:clamp(20px,2vh,30px) clamp(22px,2vw,34px);
+    display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .set-detail-head{display:flex;align-items:baseline;justify-content:space-between;
+    flex:none;margin-bottom:4px}
+  .set-title{font-size:22px;font-weight:600;letter-spacing:-.015em}
+  .set-sections{flex:1 1 auto;overflow:hidden;min-height:0;
+    display:flex;flex-direction:column;justify-content:space-between}
+  .set-sec{border-top:1px solid var(--hair);padding:clamp(12px,1.6vh,18px) 0;
+    flex:none}
+  .set-sec:first-child{border-top:none;padding-top:6px}
+  .set-sec-head{display:flex;align-items:baseline;justify-content:space-between;
+    margin-bottom:10px}
+  .set-sec-title{font-size:13px;font-weight:550;color:var(--text-2)}
+  .set-sec-note{font-family:var(--num);font-size:11px;color:var(--text-4)}
+
+  .opt-list{display:flex;flex-direction:column}
+  .opt{display:grid;grid-template-columns:10px 150px minmax(0,1fr) auto;
+    align-items:center;gap:12px;padding:7px 4px;border-radius:7px;cursor:pointer;
+    transition:background 140ms}
+  .opt:hover{background:rgba(255,255,255,.03)}
+  .opt-dot{width:9px;height:9px;border-radius:50%;border:1.5px solid rgba(255,255,255,.22);
+    background:transparent;transition:all 160ms}
+  .opt.on .opt-dot{border-color:var(--mint);background:var(--mint);
+    box-shadow:0 0 8px rgba(80,228,197,.55)}
+  .opt-name{font-size:13px;color:var(--text-2)}
+  .opt.on .opt-name{color:var(--text);font-weight:500}
+  .opt-desc{font-size:11.5px;color:var(--text-4);white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .opt-tag{font-family:var(--num);font-size:10px;color:var(--mint)}
+
+  .set-slider{display:flex;flex-direction:column;gap:8px}
+  .set-slider-head{display:flex;align-items:baseline;justify-content:space-between}
+  .set-slider-head .k{font-size:12.5px;color:var(--text-2)}
+  .set-slider-head .v{font-family:var(--num);font-size:15px;color:var(--text)}
+  .set-slider .track{height:5px}
+
+  .set-switch{display:flex;align-items:center;justify-content:space-between;
+    gap:16px;padding:8px 4px}
+  .set-switch-text .t{font-size:13px;color:var(--text-2)}
+  .set-switch-text .d{font-family:var(--num);font-size:11px;color:var(--text-4);margin-top:2px}
+  .sw-track{width:38px;height:22px;border-radius:99px;background:var(--recess);
+    position:relative;cursor:pointer;flex:none;
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.55);
+    border:1px solid rgba(255,255,255,.06);transition:background 160ms}
+  .sw-track::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;
+    border-radius:50%;background:#7A8892;
+    transition:transform 160ms cubic-bezier(.2,.75,.25,1), background 160ms}
+  .sw-track.on{background:rgba(80,228,197,.22);border-color:rgba(80,228,197,.35)}
+  .sw-track.on::after{transform:translateX(16px);background:var(--mint);
+    box-shadow:0 0 8px rgba(80,228,197,.6)}
+
+  .set-foot{grid-area:controls;border-top:1px solid var(--hair);
+    display:flex;align-items:center;justify-content:space-between;
+    padding:0 clamp(22px,2vw,34px);gap:16px}
+  .set-foot .hint{font-family:var(--num);font-size:11.5px;color:var(--text-4)}
+  .set-save{grid-area:history;border-top:1px solid var(--hair);
+    padding:clamp(12px,1.4vh,16px) clamp(22px,2vw,34px);
+    display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .set-save .hint{font-family:var(--num);font-size:11.5px;color:var(--text-4)}
+
+</style>
+</head>
+<body>
+
+<div class="ambient" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="header">
+  <div class="brand">
+    <span class="mark"></span>
+    <span class="brand-name">smart-screen</span>
+  </div>
+  <nav class="nav">
+    <button class="">Instrument</button>
+    <button class="">Profiles</button>
+    <button class="">History</button>
+    <button class="on">Settings</button>
+  </nav>
+</header>
+
+<main class="chassis">
+
+  <section class="set-layout">
+    <div class="set-rail">
+      <div class="set-search">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/>
+        </svg>
+        <input id="set-search" type="search" placeholder="Search settings" autocomplete="off" />
+        <span style="font-family:var(--num);font-size:10px;color:var(--text-4)">Ctrl K</span>
+      </div>
+      <div class="set-groups" id="set-groups">
+        <div class="set-group on">Display <span class="n">3</span></div>
+        <div class="set-group">Automation <span class="n">5</span></div>
+        <div class="set-group">Appearance <span class="n">4</span></div>
+        <div class="set-group">System <span class="n">6</span></div>
+        <div class="set-group">Pro <span class="n">2</span></div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="set-detail">
+      <div class="set-detail-head">
+        <span class="set-title">Display</span>
+        <span class="set-sec-note">brightness, warmth, reading</span>
+      </div>
+
+      <div class="set-sections">
+        <div class="set-sec">
+          <div class="set-sec-head">
+            <span class="set-sec-title">Operating mode</span>
+            <span class="set-sec-note">how it decides</span>
+          </div>
+          <div class="opt-list" id="opt-mode">
+          <div class="opt on"><span class="opt-dot"></span><span class="opt-name">Smart</span><span class="opt-desc">measures light, decides itself</span><span class="opt-tag">selected</span></div>
+          <div class="opt"><span class="opt-dot"></span><span class="opt-name">Time</span><span class="opt-desc">follows the clock</span><span class="opt-tag"></span></div>
+          <div class="opt"><span class="opt-dot"></span><span class="opt-name">Light</span><span class="opt-desc">light sensor only</span><span class="opt-tag"></span></div>
+          <div class="opt"><span class="opt-dot"></span><span class="opt-name">Fixed</span><span class="opt-desc">never changes</span><span class="opt-tag"></span></div>
+          </div>
+        </div>
+
+        <div class="set-sec">
+          <div class="set-sec-head">
+            <span class="set-sec-title">Color temperature</span>
+            <span class="set-sec-note">automatic</span>
+          </div>
+          <div class="set-slider">
+            <div class="set-slider-head">
+              <span class="k">Automatically warm after sunset</span>
+              <span class="v">70%</span>
+            </div>
+            <div class="slider" id="warm-slider">
+              <div class="track">
+                <div class="fill" id="warm-fill" style="width:70%"></div>
+                <div class="thumb" id="warm-thumb" style="left:70%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="set-sec">
+          <div class="set-sec-head">
+            <span class="set-sec-title">Notifications</span>
+            <span class="set-sec-note">one per 15 min per type</span>
+          </div>
+          <div class="set-switch">
+            <div class="set-switch-text">
+              <div class="t">Tell me what you did</div>
+              <div class="d">brightness, theme, hold</div>
+            </div>
+            <div class="sw-track on" id="sw-notify"></div>
+          </div>
+          <div class="set-switch">
+            <div class="set-switch-text">
+              <div class="t">Quiet mode</div>
+              <div class="d">in-app line only, no system toast</div>
+            </div>
+            <div class="sw-track" id="sw-quiet"></div>
+          </div>
+        </div>
+
+        <div class="set-sec">
+          <div class="set-sec-head">
+            <span class="set-sec-title">Density</span>
+            <span class="set-sec-note">small window comfort</span>
+          </div>
+          <div class="pd-seg" id="set-density" style="max-width:280px">
+            <button class="on">Comfortable</button><button>Compact</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-foot">
+    <span class="hint">Ctrl K searches every setting · Esc clears</span>
+    <button class="btn ghost" id="set-reset">Reset to defaults</button>
+  </section>
+
+  <section class="set-save">
+    <span class="hint">Changes save immediately · no Apply button needed</span>
+    <div class="prof-foot-actions">
+      <button class="btn ghost">Export settings</button>
+      <button class="btn key">Import</button>
+    </div>
+  </section>
+
+</main>
+
+<div class="footnote">
+  <span>Frames never saved · processed on this device</span>
+  <span id="viewport-probe" class="probe"></span>
+  <span>Ctrl+Alt+M sample · Ctrl+Alt+P pause · Ctrl+Alt+L lock</span>
+</div>
+
+<script>
+  "use strict";
+  // ortak: gezinme
+  document.querySelectorAll(".nav button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".nav button").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+    });
+  });
+
+  document.querySelectorAll("#set-groups .set-group").forEach((g) => {
+    g.addEventListener("click", () => {
+      document.querySelectorAll("#set-groups .set-group").forEach((x) => x.classList.remove("on"));
+      g.classList.add("on");
+    });
+  });
+  document.querySelectorAll("#opt-mode .opt").forEach((o) => {
+    o.addEventListener("click", () => {
+      document.querySelectorAll("#opt-mode .opt").forEach((x) => {
+        x.classList.remove("on");
+        x.querySelector(".opt-tag").textContent = "";
+      });
+      o.classList.add("on");
+      o.querySelector(".opt-tag").textContent = "selected";
+    });
+  });
+  document.querySelectorAll(".sw-track").forEach((s) => {
+    s.addEventListener("click", () => s.classList.toggle("on"));
+  });
+  document.querySelectorAll("#set-density button").forEach((b) => {
+    b.addEventListener("click", () => {
+      b.parentElement.querySelectorAll("button").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+    });
+  });
+  // sıcaklık kaydırıcısı
+  const ws = document.getElementById("warm-slider");
+  const wf = document.getElementById("warm-fill");
+  const wt = document.getElementById("warm-thumb");
+  let wdrag = false;
+  const wset = (e) => {
+    const r = ws.getBoundingClientRect();
+    const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    wf.style.width = p * 100 + "%";
+    wt.style.left = p * 100 + "%";
+  };
+  ws.addEventListener("pointerdown", (e) => { wdrag = true; ws.setPointerCapture(e.pointerId); wset(e); });
+  ws.addEventListener("pointermove", (e) => { if (wdrag) wset(e); });
+  ws.addEventListener("pointerup", () => { wdrag = false; });
+  // arama (görsel): grup eşleşmesi
+  const search = document.getElementById("set-search");
+  search.addEventListener("input", () => {
+    const q = search.value.toLocaleLowerCase("tr").normalize("NFD").replace(/\p{M}/gu, "");
+    document.querySelectorAll("#set-groups .set-group").forEach((g) => {
+      const t = g.textContent.toLocaleLowerCase("tr").normalize("NFD").replace(/\p{M}/gu, "");
+      g.style.opacity = q === "" || t.includes(q) ? "" : ".3";
+    });
+  });
+
+</script>
+</body>
+</html>
