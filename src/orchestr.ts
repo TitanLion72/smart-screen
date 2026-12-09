@@ -269,6 +269,8 @@ export interface AppState {
   activeId: string;
   draft: Profile;
   editorDirty: boolean;
+  /** Profil düzenleyici açık mı (v4.0: liste gizlenir). */
+  editorOpen: boolean;
   pendingKey: string | null;
   pendingCount: number;
   appliedKey: string | null;
@@ -417,6 +419,7 @@ export const S: AppState = {
     ...(initialProfiles.find((p) => p.id === initialActive) ?? createProfile("Profil")),
   },
   editorDirty: false,
+  editorOpen: false,
   pendingKey: null,
   pendingCount: 0,
   appliedKey: null,
@@ -2683,7 +2686,21 @@ export function selectForEdit(id: string): void {
   if (!p) return;
   S.draft = { ...p };
   S.editorDirty = false;
+  // v4.0: düzenleyici ayrı görünüm — liste gizlenir (tam genişlik liste).
+  S.editorOpen = true;
   renderEditor();
+  render();
+}
+
+/**
+ * Düzenleyiciden listeye dön (v4.0). Kaydedilmemiş değişiklik varsa
+ * taslak atılır — kaydet/iptal aynı düğme değil, "Geri" bilinçli bir iptal.
+ */
+export function closeEditor(): void {
+  S.editorOpen = false;
+  S.editorDirty = false;
+  const p = S.profiles.find((x) => x.id === S.activeId) ?? S.profiles[0];
+  if (p) S.draft = { ...p };
   render();
 }
 
@@ -2813,6 +2830,8 @@ export function saveDraft(name: string, apps: string[]): void {
   S.profiles = upsertProfile(S.profiles, { ...S.draft });
   saveProfiles(S.profiles);
   S.editorDirty = false;
+  // v4.0: kaydet listeye döner (düzenleyici ayrı görünüm).
+  S.editorOpen = false;
   log(`profil kaydedildi: ${S.draft.name}`, "ok");
   // duzeltme v2.2 (D): profil kaydetme artık toast ile de görünür.
   toast.ok("Profil kaydedildi");
@@ -2847,6 +2866,7 @@ export function addProfile(): void {
   saveProfiles(S.profiles);
   S.draft = { ...p };
   S.editorDirty = false;
+  S.editorOpen = true;
   renderEditor();
   render();
 }
@@ -2879,6 +2899,7 @@ function restoreProfile(removed: Profile, idx: number): void {
 
 export function deleteDraft(): void {
   if (S.profiles.length <= 1) return;
+  S.editorOpen = false;
   const removed = S.draft;
   const idx = S.profiles.findIndex((p) => p.id === removed.id);
   S.profiles = S.profiles.filter((p) => p.id !== removed.id);

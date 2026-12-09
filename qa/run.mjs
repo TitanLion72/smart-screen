@@ -425,6 +425,16 @@ async function run() {
       });
       await page.waitForTimeout(150);
     };
+    // v4.0: liste ve düzenleyici ayrı görünüm. Bir karta gir / listeye dön.
+    const pfEdit = async (nameText) => {
+      const card = page.locator("#profile-cards .profile-card").filter({ hasText: nameText });
+      await card.first().locator(".pc-name").click();
+      await page.waitForTimeout(250);
+    };
+    const pfBack = async () => {
+      await page.locator("#pf-back").click();
+      await page.waitForTimeout(250);
+    };
     // Sticky çubuk/uzun sayfa: kaydırıp tıkla (aksi hâlde Playwright 30 sn bekler).
     const clickEl = async (sel) => {
       const loc = page.locator(sel);
@@ -451,7 +461,7 @@ async function run() {
     };
     const shot = async (name) => page.screenshot({ path: join(shotDir, name) });
     try {
-      await steps({ page, invocations, openTab, openAdvanced, snap, shot });
+      await steps({ page, invocations, openTab, openAdvanced, pfEdit, pfBack, snap, shot });
     } catch (e) {
       fail("senaryo", `adım çöktü: ${String(e)}`);
     }
@@ -863,19 +873,23 @@ async function run() {
   });
 
   // 6. Profiller: ekle / kaydet / iki asamali sil / geri getir.
-  await scenario("catppuccin-macchiato", "dark", async ({ page, openTab, shot }) => {
+  await scenario("catppuccin-macchiato", "dark", async ({ page, openTab, pfEdit, pfBack, shot }) => {
     await openTab("profiles");
     const before = await page.locator("#profile-cards .profile-card").count();
     check(before >= 2, "profil", `tohum profiller eksik (${before})`);
-    // Sticky #pf-savebar scroll sonrası üstteki düğmeyi örtebiliyor;
-    // önce hedefi görünür alana getir (kullanıcı da böyle yapar).
-    await page.locator("#page-profiles").evaluate((p) => {
-      p.scrollTop = 0;
-    });
+    // v4.0: liste tam genişlik; aktif profil "Şu an geçerli" rozeti taşımalı.
+    check(
+      (await page.locator("#profile-cards .pc-active-badge").count()) === 1,
+      "profil",
+      "aktif profil rozeti tek karta gelmedi",
+    );
     await page.locator("#pf-add").scrollIntoViewIfNeeded();
     await page.waitForTimeout(120);
     await page.locator("#pf-add").click();
     await page.waitForTimeout(250);
+    // Yeni profil düzenleyiciyi açar: liste gizlenir, form görünür.
+    check(await page.locator("#profile-editor").isVisible(), "profil", "yeni profil duzenleyiciyi acmadi");
+    check(await page.locator("#pf-list-view").isHidden(), "profil", "duzenleyicide liste hala gorunuyor");
     const after = await page.locator("#profile-cards .profile-card").count();
     check(after === before + 1, "profil", `yeni profil eklenmedi (${before} -> ${after})`);
     const meta = await page.locator("#profile-cards .pc-meta").count();
@@ -885,10 +899,13 @@ async function run() {
     await page.waitForTimeout(250);
     // v2.2: kaydetme toast'u sağ altta savebar'ı kapatır — temizle.
     await dismissToasts(page);
+    // Kaydet listeye döner (v4.0).
+    check(await page.locator("#pf-list-view").isVisible(), "profil", "kaydet listeye donmedi");
     const names = await page.locator("#profile-cards .pc-name").allTextContents();
     check(names.includes("Gece"), "profil", `kaydedilen isim yok: ${names.join(",")}`);
 
     // Iki asamali silme: ilk tik onay, ikinci tik siler.
+    await pfEdit("Gece");
     await page.locator("#pf-delete").scrollIntoViewIfNeeded();
     await page.locator("#pf-delete").click();
     await page.waitForTimeout(150);
@@ -903,18 +920,17 @@ async function run() {
     await dismissToasts(page);
     const afterDelete = await page.locator("#profile-cards .profile-card").count();
     check(afterDelete === after - 1, "profil", `ikinci tikta silinmedi (${after} -> ${afterDelete})`);
+    check(await page.locator("#pf-list-view").isVisible(), "profil", "silme listeye donmedi");
 
     // Geri getirme: silinen tohum profil geri gelir.
     const filmCard = page.locator("#profile-cards .profile-card").filter({ hasText: "Film" });
     if ((await filmCard.count()) > 0) {
-      // v2.2: kartta "Uygula" dugmesi de var — secim icin isme tikla.
-      await filmCard.first().locator(".pc-name").click();
-      await page.waitForTimeout(250);
+      await pfEdit("Film");
       await page.locator("#pf-delete").scrollIntoViewIfNeeded();
-    await page.locator("#pf-delete").click();
+      await page.locator("#pf-delete").click();
       await page.waitForTimeout(150);
       await page.locator("#pf-delete").scrollIntoViewIfNeeded();
-    await page.locator("#pf-delete").click();
+      await page.locator("#pf-delete").click();
       await page.waitForTimeout(300);
       await dismissToasts(page);
     }
@@ -923,12 +939,24 @@ async function run() {
     await page.waitForTimeout(300);
     const namesAfter = await page.locator("#profile-cards .pc-name").allTextContents();
     check(namesAfter.includes("Film"), "profil", `geri getirme Film'i getirmedi: ${namesAfter.join(",")} (onceki: ${namesBeforeRestore.join(",")})`);
+    // v4.0: düzenle → geri dön akışı (kaydetmeden) listeye döner, değişiklik atmaz.
+    await pfEdit("Film");
+    await page.locator("#pf-name").fill("Film (deneme)");
+    await page.locator("#pf-back").click();
+    await page.waitForTimeout(250);
+    check(await page.locator("#pf-list-view").isVisible(), "profil", "geri don listeyi gostermedi");
+    const namesAfterBack = await page.locator("#profile-cards .pc-name").allTextContents();
+    check(
+      namesAfterBack.includes("Film") && !namesAfterBack.includes("Film (deneme)"),
+      "profil",
+      `geri don kaydedilmemis adi sizdirdi: ${namesAfterBack.join(",")}`,
+    );
     await checkOverflow(page, "profiller");
     await shot("6-profiller.png");
   });
 
   // 7. Uygulama baglama: on plandaki exe profili devralir; Pro ile baglanir.
-  await scenario("catppuccin-macchiato", "dark", async ({ page, openTab, openAdvanced, shot }) => {
+  await scenario("catppuccin-macchiato", "dark", async ({ page, openTab, openAdvanced, pfEdit, pfBack, shot }) => {
     const logText = await text(page, "#log");
     check(logText.includes("(code.exe)"), "bagim", "bagli profil log'a dusmedi");
     const pill = await text(page, "#profile-pill");
@@ -939,6 +967,9 @@ async function run() {
 
     // Uygulama baglama Pro kapisi: ucretsizde giris kapali.
     await openTab("profiles");
+    // v4.0: düzenleyici ayrı görünüm — önce bir profili aç.
+    await page.locator("#profile-cards .profile-card .pc-name").first().click();
+    await page.waitForTimeout(250);
     const appsInput = page.locator("#pf-apps-editor .tag-input");
     check(await appsInput.isDisabled(), "bagim", "ucretsizde uygulama girisi acik kaldi");
     check(await page.locator("#pf-apps-pro").isVisible(), "bagim", "Pro uyari metni gorunmedi");
@@ -951,6 +982,8 @@ async function run() {
     await page.waitForTimeout(400);
     await openTab("profiles");
     check(!(await appsInput.isDisabled()), "bagim", "Pro'da uygulama girisi kapali kaldi");
+    // v4.0: önceki adımda açık kalan editörü kapat — Film kartı listede.
+    await pfBack();
     const filmCard = page.locator("#profile-cards .profile-card").filter({ hasText: "Film" });
     // v2.2: kartta "Uygula" dugmesi de var — secim icin isme tikla.
     await filmCard.first().locator(".pc-name").click();
@@ -998,8 +1031,11 @@ async function run() {
       "bagim",
       "liste bosaltilamadi",
     );
+    await pfBack();
     await page.locator("#pf-restore").click();
     await page.waitForTimeout(300);
+    // Geri getirme editör kapalıyken çalışır; taslağı görmek için tekrar aç.
+    await pfEdit("İş");
     const countRestored = await text(page, "#pf-apps-count");
     check(
       countRestored !== "0 uygulama",
@@ -1477,6 +1513,9 @@ async function run() {
 
     // (g) aksiyonlu toast: profil sil → "Geri al" düğmesi → profil geri gelir.
     await openTab("profiles");
+    // v4.0: silme düğmesi editörde — önce bir profili aç.
+    await page.locator("#profile-cards .profile-card .pc-name").first().click();
+    await page.waitForTimeout(250);
     const cardsBefore = await page.locator("#profile-cards .profile-card").count();
     await page.locator("#pf-delete").scrollIntoViewIfNeeded();
     await page.locator("#pf-delete").click();
@@ -1593,6 +1632,9 @@ async function run() {
   //     ayrı "Uygula" çipi uygular.
   await scenario("catppuccin-macchiato", "dark", async ({ page, invocations, openTab, shot }) => {
     await openTab("profiles");
+    // v4.0: editör ayrı görünüm — önce aç, sonra kirli durumu sına.
+    await page.locator("#profile-cards .profile-card .pc-name").first().click();
+    await page.waitForTimeout(250);
     check(await page.locator("#pf-dirty").isHidden(), "profedit", "pf-dirty basta gorunuyor");
     // Alan değişimi → "Kaydedilmedi" belirir.
     await page.locator("#pf-off-plus").click();
@@ -1620,6 +1662,9 @@ async function run() {
     check((await text(page, "#profile-cards .profile-card.active .pc-name")) === "İş", "profedit", "kart secimi aktif profili degistirdi");
 
     // "Uygula" çipi: tema yazar + kart aktifleşir + toast.
+    // v4.0: uygula düğmesi listede — editörden dön.
+    await page.locator("#pf-back").click();
+    await page.waitForTimeout(250);
     await filmCard.first().locator(".pc-apply").click();
     await page.waitForTimeout(400);
     const applied = (await invocations())

@@ -17,6 +17,7 @@ import {
   DESIGN_THEMES,
   MODE_LABEL,
   MODE_OPTIONS,
+  SOURCE_LABEL,
   SOURCE_OPTIONS,
   TEMPLATES,
   THEMES,
@@ -79,6 +80,7 @@ import {
   setAutostart,
   setBlockList,
   setBreakEnabled,
+  closeEditor,
   setGameBright,
   setGate,
   setAutoPalette,
@@ -1234,15 +1236,26 @@ function renderProfileCards(): void {
     const name = document.createElement("div");
     name.className = "pc-name";
     name.textContent = p.name;
+    // v4.0: aktif profil rozeti — "hangi profil şu an geçerli" tek bakışta.
+    // Rozet ismin DIŞINDA: `.pc-name` yalnız adı taşır (test/seçim metni temiz).
+    const head = document.createElement("div");
+    head.className = "pc-head";
+    head.append(name);
+    if (p.id === S.activeId) {
+      const badge = document.createElement("span");
+      badge.className = "badge ok pc-active-badge";
+      badge.textContent = "Şu an geçerli";
+      head.append(badge);
+    }
     const meta = document.createElement("div");
     meta.className = "pc-meta";
-    meta.textContent = `${MODE_LABEL[p.mode]} • ${p.theme}`;
+    meta.textContent = `${MODE_LABEL[p.mode]} • ${SOURCE_LABEL[p.source]} • ${p.theme}`;
     const meta2 = document.createElement("div");
-    meta2.className = "pc-meta";
+    meta2.className = "pc-meta pc-meta-2";
     const appCount = (p.apps ?? []).length;
-    meta2.textContent = `düzeltme ${p.offset >= 0 ? "+" : ""}${p.offset}${p.autoLock ? " • otomatik kilit" : ""}${
-      appCount ? ` • ${appCount} uygulama` : ""
-    }`;
+    const appAutoLock = p.autoLock ? " • otomatik kilit" : "";
+    const appsText = appCount ? ` • ${appCount} uygulama` : "";
+    meta2.textContent = `düzeltme ${p.offset >= 0 ? "+" : ""}${p.offset}${appAutoLock}${appsText}`;
     const t = THEMES.find((x) => x.name === p.theme && x.mode === p.themeMode);
     if (t?.swatch) {
       const strip = document.createElement("span");
@@ -1253,7 +1266,18 @@ function renderProfileCards(): void {
       strip.title = `${p.theme} — ${p.themeMode}`;
       card.append(strip);
     }
-    card.append(name, meta, meta2);
+    card.append(head, meta, meta2);
+    const actions = document.createElement("div");
+    actions.className = "pc-actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "chip pc-edit";
+    edit.textContent = "Düzenle";
+    edit.title = `${p.name} profilini düzenle`;
+    edit.addEventListener("click", (e) => {
+      e.stopPropagation();
+      selectForEdit(p.id);
+    });
     const apply = document.createElement("button");
     apply.type = "button";
     apply.className = "chip pc-apply";
@@ -1263,24 +1287,40 @@ function renderProfileCards(): void {
       e.stopPropagation();
       applyProfile(p);
     });
-    card.append(apply);
+    actions.append(edit, apply);
+    card.append(actions);
     host.append(card);
   }
 }
 
 function renderProfiles(): void {
-  // İmza kartta GÖRÜNEN her alanı kapsamalı: mod/tema/şerit/ofset/bağlı
-  // uygulama sayısı. Yalnız id+ad olsaydı, kaydettikten sonra kart "eski
-  // tema" gösterip ekranda bayat kalırdı ("diske yazdım ≠ ekranda göründü").
+  // İmza kartta GÖRÜNEN her alanı kapsamalı: mod/kaynak/tema/şerit/ofset/
+  // bağlı uygulama sayısı. Yalnız id+ad olsaydı, kaydettikten sonra kart
+  // "eski tema" gösterip ekranda bayat kalırdı ("diske yazdım ≠ ekranda göründü").
   const sig =
     S.profiles
       .map(
         (p) =>
-          `${p.id}:${p.name}:${p.mode}:${p.theme}:${p.themeMode}:${p.offset}:${p.autoLock ? 1 : 0}:${(p.apps ?? []).length}`,
+          `${p.id}:${p.name}:${p.mode}:${p.source}:${p.theme}:${p.themeMode}:${p.offset}:${p.autoLock ? 1 : 0}:${(p.apps ?? []).length}`,
       )
-      .join("|") + `@${S.activeId}`;  if (sig !== pfCardsSig) {
+      .join("|") + `@${S.activeId}`;
+  if (sig !== pfCardsSig) {
     pfCardsSig = sig;
     renderProfileCards();
+  }
+
+  // v4.0: liste ↔ düzenleyici ayrı görünüm. Liste boşsa boş durum + eylem.
+  el("pf-list-view").hidden = S.editorOpen;
+  el("profile-editor").hidden = !S.editorOpen;
+  el("profile-cards").hidden = S.profiles.length === 0;
+  el("profile-empty").hidden = S.profiles.length > 0;
+  el("pf-count").textContent = `${S.profiles.length} profil`;
+  if (S.editorOpen) {
+    el("pf-editor-title").textContent = `Düzenleniyor: ${S.draft.name}`;
+    // Düzenleyicide "Yeni/Geri getir" yok; kaydet çubuğu düzenleyiciyle gelir.
+    el("pf-savebar").hidden = false;
+  } else {
+    el("pf-savebar").hidden = true;
   }
 }
 
@@ -2473,7 +2513,10 @@ export function wireButtons(): void {
     });
   });
 
-  btnEl("pf-add").addEventListener("click", () => addProfile());
+    btnEl("pf-add").addEventListener("click", () => addProfile());
+  // v4.0: boş listede "İlk profili oluştur" — aynı eylem, listenin kendi düğmesi.
+  btnEl("pf-empty-add").addEventListener("click", () => addProfile());
+  btnEl("pf-back").addEventListener("click", () => closeEditor());
   btnEl("pf-duplicate").addEventListener("click", () => duplicateDraft());
   btnEl("pf-restore").addEventListener("click", () => restoreSeeds());
   btnEl("lists-restore").addEventListener("click", () => restoreDefaultLists());

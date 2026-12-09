@@ -1934,6 +1934,131 @@ button:disabled:active {
   margin-top: var(--sp-1);
 }
 
+/* ═══ v4.0 profiller: tam genişlik liste + ayrı düzenleyici ═══
+   Önceki hâlde liste ve editör aynı sayfadaydı; 3 kart yan yana sıkışıyor,
+   düzenleme yarım ekranın altında kalıyordu. Artık ikisi ayrı görünüm.
+   Liste SATIR düzeninde: az sayıda profille (2-3) kart ızgarası ekranın
+   yarısını boş bırakıyordu; satırlar tam genişliği kullanır. */
+.pf-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.pf-list .profile-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "strip strip"
+    "head  action"
+    "meta  action"
+    "meta2 action";
+  align-items: center;
+  column-gap: var(--sp-4);
+  row-gap: 2px;
+  padding: var(--sp-3) var(--sp-5) var(--sp-4);
+}
+
+/* Şerit: temanın 3 rengi yan yana, kartın üst köşesinde kısa bir çizgi.
+   (Tam genişlik "ilerleme çubuğu" gibi görünüyordu.) */
+.pf-list .profile-card .pc-strip {
+  grid-area: strip;
+  width: 120px;
+  height: 3px;
+  min-height: 0;
+  margin-bottom: var(--sp-2);
+  border-radius: 2px;
+}
+
+.pf-list .pc-head {
+  grid-area: head;
+}
+
+.pf-list .pc-meta {
+  grid-area: meta;
+}
+
+.pf-list .pc-meta-2 {
+  grid-area: meta2;
+}
+
+.pf-list .pc-apply {
+  margin-top: 0;
+  padding: 6px 14px;
+}
+
+/* Eylem grubu: Düzenle + Uygula yan yana, sağda dikey ortalı. */
+.pf-list .pc-actions {
+  grid-area: action;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  align-self: center;
+}
+
+.pf-list .pc-edit {
+  margin-top: 0;
+  padding: 6px 14px;
+}
+
+/* Aktif profil rozeti: ismin sağında, kartın durumunu tek bakışta söyler. */
+.pc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.pc-head .pc-name {
+  flex: 0 1 auto;
+}
+
+.pc-active-badge {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 560;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.pf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-6) var(--sp-5);
+  border: 1px dashed var(--border-standard);
+  border-radius: var(--r-lg);
+  text-align: center;
+  max-width: 520px;
+  margin: var(--sp-4) auto;
+}
+
+.pf-empty[hidden] {
+  display: none;
+}
+
+.pf-empty-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+/* Düzenleyici başlığı: "‹ Profillere dön" solda, bağlam sağda. */
+.pf-editor-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+.pf-editor-head .hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 60%;
+}
+
 /* Yapışkan kaydetme çubuğu: dock'un ÜSTÜNDE yüzer (bottom offset). */
 .pf-savebar {
   /* v2.3: sticky kaldırıldı — scroll sonrası üstteki "Yeni/Geri getir"

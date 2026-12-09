@@ -196,10 +196,16 @@
   #log-all-link    | button.linklike | "Tümü → Geçmiş"                   | click → switchTab("history")
 
   ─────────────────────────── 2. PROFİLLER (#page-profiles) ───────────────────────────
-  #pf-add          | button.btn-primary | "Yeni"                          | click → yeni profil; disabled = limit dolu
-  #pf-restore      | button.btn-toggle | "Geri getir"                      | click → eksik hazır profiller + boş uygulama listeleri geri gelir
-  #profile-cards   | div.grid-profiles | profil kartları (JS üretir)      | kart click → profili aç + uygula; .active = aktif
-  #profile-editor  | div.panel-box | profil editörü                       | —
+  #pf-add          | button.btn-primary | "Yeni profil"                    | click → yeni profil + editör açılır; disabled = limit dolu
+  #pf-restore      | button.btn-toggle | "Hazır profilleri geri getir"     | click → eksik hazır profiller + boş uygulama listeleri geri gelir
+  #pf-count        | span.hint  | "N profil"                        | render; liste başlığı
+  #pf-list-view    | div        | liste görünümü (v4.0)             | editör açıkken hidden
+  #profile-cards   | div.grid-profiles.pf-list | profil satırları (JS üretir) | .profile-card → .pc-strip + .pc-head(.pc-name + .pc-active-badge) + .pc-meta + .pc-meta-2 + .pc-actions(.pc-edit + .pc-apply)
+  #profile-empty   | div.pf-empty | "Henüz profil yok" + eylem      | liste boşsa görünür (savunma; depo boşsa tohum üretir)
+  #pf-empty-add    | button.btn-primary | "İlk profili oluştur"     | click → addProfile()
+  #profile-editor  | div.panel-box | profil editörü (AYRI görünüm)  | editör açıkken #pf-list-view gizlenir
+  #pf-back         | button.btn-toggle | "‹ Profillere dön"        | click → closeEditor() (kaydedilmemiş taslak atılır)
+  #pf-editor-title | span.hint  | "Düzenleniyor: <ad>"              | render
   #pf-name         | input      | profil adı                             | input → draft.name
   #pf-mode         | div.seg    | profil çalışma biçimi                  | buildSeg(MODE_OPTIONS)
   #pf-source       | div.seg    | profil ışık varsayımı                  | buildSeg(SOURCE_OPTIONS)
@@ -614,16 +620,35 @@
 
         <!-- ═══════════════ 2. PROFİLLER ═══════════════ -->
         <section class="page" id="page-profiles" hidden role="tabpanel" aria-labelledby="tab-profiles" tabindex="0">
-          <div class="toolbar">
-            <button id="pf-add" class="btn-primary" type="button">Yeni</button>
-            <button id="pf-restore" class="btn-toggle" type="button">Geri getir</button>
-            <span class="spacer"></span>
+          <!-- v4.0: liste ve editör AYRI görünüm. Liste tam genişlik; düzenlemeye
+               girince liste gizlenir, üstte "‹ Profillere dön" çıkar. Tek
+               ekranda iki şeyi yan yana sıkıştırmak ikisini de okunmaz yapıyordu. -->
+          <div id="pf-list-view">
+            <div class="toolbar">
+              <button id="pf-add" class="btn-primary" type="button">Yeni profil</button>
+              <button id="pf-restore" class="btn-toggle" type="button">Hazır profilleri geri getir</button>
+              <span class="spacer"></span>
+              <span class="hint" id="pf-count">0 profil</span>
+            </div>
+
+            <div class="grid-profiles pf-list" id="profile-cards"></div>
+
+            <div class="pf-empty" id="profile-empty" hidden>
+              <div class="pf-empty-title">Henüz profil yok</div>
+              <div class="hint">
+                Bir profil, belirli bir çalışma biçimini tek tıkla geri çağırır:
+                mod, ışık varsayımı, tema ve düzeltme bir arada.
+              </div>
+              <button id="pf-empty-add" class="btn-primary" type="button">İlk profili oluştur</button>
+            </div>
           </div>
 
-          <div class="grid-profiles" id="profile-cards"></div>
-
-          <div class="panel-box" id="profile-editor">
-            <div class="box-title">Profili düzenle</div>
+          <div class="panel-box" id="profile-editor" hidden>
+            <div class="pf-editor-head">
+              <button id="pf-back" class="btn-toggle" type="button">‹ Profillere dön</button>
+              <span class="spacer"></span>
+              <span class="hint" id="pf-editor-title">Profili düzenle</span>
+            </div>
             <label class="field">Ad
               <input id="pf-name" type="text" spellcheck="false" />
             </label>

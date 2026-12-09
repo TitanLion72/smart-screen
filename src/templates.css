@@ -1111,65 +1111,22 @@ body::after {
    ════════════════════════════════════════════════════════════════════ */
 
 @media (min-width: 901px) {
-  /* ── Profiller: usta-ayrıntı ─────────────────────────────────────── */
+  /* ── Profiller (v4.0): liste ve editör AYRI görünüm ─────────────────
+     v3'te "usta-ayrıntı" grid'i liste+editörü yan yana tutuyordu; 3 kart
+     sıkışıyor, form yarım ekranın altında kalıyordu. Artık ikisi ayrı
+     ekran: `#pf-list-view` tam genişlik liste, `#profile-editor` tam
+     genişlik form. Sayfa normal blok akışında kayar. */
   [data-template="bento"] #page-profiles,
   [data-template="sahne"] #page-profiles,
   [data-template="konsol"] #page-profiles {
-    display: grid;
-    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.58fr);
-    grid-template-areas:
-      "bar   bar"
-      "cards editor"
-      "cards save";
-    /* Sayfa kaymaz: kart listesi ve editör kendi içinde kayar, kaydet
-       çubuğu hep görünür kalır (usta-ayrıntı düzeni). */
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    align-content: stretch;
-    align-items: stretch;
-    column-gap: var(--panel-gap);
-    overflow: hidden;
-  }
-
-  [data-template="bento"] #page-profiles > .toolbar,
-  [data-template="sahne"] #page-profiles > .toolbar,
-  [data-template="konsol"] #page-profiles > .toolbar {
-    grid-area: bar;
+    display: block;
+    overflow-y: auto;
   }
 
   [data-template="bento"] #profile-cards,
   [data-template="sahne"] #profile-cards,
   [data-template="konsol"] #profile-cards {
-    grid-area: cards;
     align-content: start;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-    scrollbar-color: var(--text-3) transparent;
-  }
-
-  [data-template="bento"] #profile-editor,
-  [data-template="sahne"] #profile-editor,
-  [data-template="konsol"] #profile-editor {
-    grid-area: editor;
-    min-height: 0;
-    overflow-y: auto;
-    /* Son alan kaydırma çubuğunun altında kalmasın. */
-    padding-bottom: var(--sp-6);
-    scrollbar-gutter: stable;
-    scrollbar-color: var(--text-3) transparent;
-  }
-
-  [data-template="bento"] #page-profiles > .pf-savebar,
-  [data-template="sahne"] #page-profiles > .pf-savebar,
-  [data-template="konsol"] #page-profiles > .pf-savebar {
-    grid-area: save;
-    margin-top: var(--sp-3);
-  }
-
-  /* Dergi: kart listesi yatay şerit, editör altta tam genişlik. */
-  [data-template="dergi"] #profile-cards {
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: var(--sp-3);
   }
 
   /* ── Geçmiş ──────────────────────────────────────────────────────── */
