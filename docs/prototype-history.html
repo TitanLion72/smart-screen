@@ -5,7 +5,7 @@
 <title>smart-screen — History (v9)</title>
 <style>
   :root{
-    --surround:#070A0C;
+    --surround:#101519;
     --chassis:#171F24;
     --chassis-hi:#1B252A;
     --recess:#0B1013;
@@ -15,7 +15,8 @@
     --text:#E5EDF0;
     --text-2:#A8B5BE;
     --text-3:#9AAAB4;
-    --text-4:#6B777E;
+    --text-4:#8D9CA5;
+    --text-quiet:#6B777E;
     --hair:#2B353D;
     --hair-soft:rgba(255,255,255,.045);
     --num:"Geist Mono","JetBrains Mono",ui-monospace,monospace;
@@ -34,32 +35,33 @@
     display:flex;flex-direction:column;
   }
 
-  /* ── ARKA PLAN: ışık yönü + alıcı yüzey (Codex) ─────────────────
-     Üst-sol tarafta ekran dışı bir ışık; sağ-altta yansıyan zayıf ışık;
-     sabit vinyet. Ufuk çizgisi YOK (raf hissi vermesin).
-     Hareket: yalnız açılışta üst-sol katman 88% → 100%, 2400ms, bir kez. */
-  .ambient{position:fixed;inset:0;pointer-events:none;z-index:0}
-  .ambient::before{
-    content:"";position:absolute;inset:0;
-    background:
-      radial-gradient(74% 84% at -6% 12%,
-        rgba(101,116,126,.18) 0%, rgba(101,116,126,.12) 38%,
-        rgba(101,116,126,.04) 70%, transparent 100%);
-    opacity:1;
-    animation:settle 2400ms cubic-bezier(.22,.61,.36,1) both;
-  }
-  @keyframes settle{from{opacity:.88}to{opacity:1}}
-  .ambient::after{
-    content:"";position:absolute;inset:0;
-    background:
-      radial-gradient(80% 50% at 67% 103%,
-        rgba(123,137,144,.12) 0%, rgba(123,137,144,.07) 45%, transparent 100%),
-      radial-gradient(78% 82% at 46% 42%,
-        transparent 55%, rgba(0,0,0,.12) 80%, rgba(0,0,0,.27) 100%);
-  }
-  .grain{position:fixed;inset:0;pointer-events:none;opacity:.03;z-index:9;
-    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='150' height='150'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/></filter><rect width='150' height='150' filter='url(%23n)'/></svg>");
-  }
+  /* ── ARKA PLAN (Codex ölçümüyle) ────────────────────────────────
+   Düz siyah yerine kömür zemini: 155° eğik taban gradyanı (0% #151B1F,
+   52% #111619, 100% #0D1114) + üst-sol ana ışık (14% 8%, #374249 %38)
+   + alt yansıma (69% 103%, #3A4348 %23) + sabit vinyet (%13 köşe).
+   Ufuk çizgisi yok; animasyon yok (Codex: bu uygulamada dikkat çeker). */
+.ambient{
+  position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    /* üst-sol ana ışık */
+    radial-gradient(82% 78% at 14% 8%,
+      rgba(55,66,73,.38) 0%, rgba(55,66,73,.26) 38%,
+      rgba(55,66,73,.09) 72%, transparent 100%),
+    /* alt yansıma */
+    radial-gradient(72% 43% at 69% 103%,
+      rgba(58,67,72,.23) 0%, rgba(58,67,72,.11) 48%, transparent 100%),
+    /* sabit vinyet */
+    radial-gradient(96% 92% at 46% 42%,
+      transparent 68%, rgba(0,0,0,.07) 88%, rgba(0,0,0,.13) 100%),
+    /* 155° eğik kömür taban */
+    linear-gradient(155deg, #151B1F 0%, #111619 52%, #0D1114 100%);
+}
+/* eski ::before/::after katmanları artık kullanılmıyor */
+.ambient::before,.ambient::after{content:none}
+.grain{
+  position:fixed;inset:0;pointer-events:none;opacity:.02;z-index:9;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/></filter><rect width='128' height='128' filter='url(%23n)'/></svg>");
+}
 
   /* ── üst şerit ───────────────────────────────────────────────── */
   .header{
