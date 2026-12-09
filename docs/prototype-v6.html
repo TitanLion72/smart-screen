@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<title>smart-screen — Instrument (v6)</title>
+<style>
+  :root{
+    /* Codex: amber tüm UI'a ortam ışığı olarak yayılmasın — yalnız sıcaklık
+       göstergesinde. Zemin/şasi nötr grafit. */
+    --surround:#070A0C;
+    --chassis:#11181C;
+    --chassis-hi:#151D22;
+    --recess:#0B1114;
+    --mint:#4FE3BE;
+    --amber:#F0A85C;
+    --ref:#C7D2DC;
+    --text:#E7EEF0;
+    --text2:#A0AFB5;
+    --text3:#6B777E;
+    --hair:rgba(255,255,255,.07);
+    --hair-2:rgba(255,255,255,.045);
+    --num:"Geist Mono","JetBrains Mono",ui-monospace,monospace;
+    --sans:"Geist","Inter",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--surround);color:var(--text);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;overflow:hidden;
+  }
+
+  /* ── Tek sahne: nötr, sakin. Hareketli blob YOK. ───────────────── */
+  .ambient{
+    position:fixed;inset:0;pointer-events:none;
+    background:
+      radial-gradient(1100px 620px at 12% 108%, rgba(199,210,220,.045), transparent 65%),
+      radial-gradient(900px 520px at 92% -12%, rgba(79,227,190,.05), transparent 68%);
+  }
+  .grain{
+    position:fixed;inset:0;pointer-events:none;opacity:.032;z-index:9;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='150' height='150'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/></filter><rect width='150' height='150' filter='url(%23n)'/></svg>");
+  }
+
+  /* ── Başlık: dock artık burada ─────────────────────────────────── */
+  .header{
+    position:fixed;left:48px;right:48px;top:32px;height:56px;
+    display:flex;align-items:center;justify-content:space-between;z-index:4;
+  }
+  .brand{display:flex;align-items:center;gap:12px}
+  .mark{
+    width:11px;height:11px;border-radius:50%;
+    background:radial-gradient(circle at 34% 30%,#fff,#9FB3BC 45%,#5A6A73);
+    box-shadow:0 0 0 1px rgba(255,255,255,.10), 0 0 12px rgba(199,210,220,.22);
+  }
+  .brand-name{font-size:15px;font-weight:600;letter-spacing:-.01em}
+  .brand-sub{
+    font-family:var(--num);font-size:10px;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--text3);
+    padding:3px 8px;border:1px solid var(--hair);border-radius:99px;
+  }
+  .nav{display:flex;gap:2px}
+  .nav button{
+    border:0;background:none;color:var(--text3);font-family:inherit;
+    font-size:13px;font-weight:500;padding:9px 14px;border-radius:8px;cursor:pointer;
+    transition:color .14s cubic-bezier(.2,0,.2,1), background .14s cubic-bezier(.2,0,.2,1);
+  }
+  .nav button:hover{color:var(--text2)}
+  .nav button.on{color:var(--text);background:rgba(255,255,255,.055);box-shadow:inset 0 0 0 1px var(--hair)}
+
+  /* ── Şasi: TEK yüzey. Kart yığını yok. ─────────────────────────── */
+  .chassis{
+    position:fixed;left:48px;top:112px;width:1344px;height:756px;
+    background:linear-gradient(180deg,var(--chassis-hi),var(--chassis));
+    border-radius:20px;
+    box-shadow:
+      0 0 0 1px var(--hair),
+      0 1px 0 rgba(255,255,255,.06) inset,
+      0 30px 70px rgba(0,0,0,.55),
+      0 8px 24px rgba(0,0,0,.4);
+    display:grid;
+    grid-template-rows:500px 136px 120px;
+    grid-template-areas:"stage" "controls" "history";
+    overflow:hidden;
+    z-index:3;
+    animation:rise 220ms cubic-bezier(.16,1,.3,1) both;
+  }
+  @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  /* ── Sahne: 816 brightness | 528 oda+molalar ───────────────────── */
+  .stage{
+    grid-area:stage;display:grid;
+    grid-template-columns:816px 1px 1fr;
+  }
+  .divider{background:linear-gradient(180deg,transparent,var(--hair) 12%,var(--hair) 88%,transparent)}
+
+  /* beyazlık tarafı */
+  .brightness{padding:26px 30px 22px;display:flex;flex-direction:column;position:relative}
+  .label{
+    font-family:var(--num);font-size:10.5px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--text3);
+  }
+  .brightness .label{margin-bottom:2px}
+
+  /* çukur kadran kuyusu: 3 katman (güverte, pah, kadran yüzü) */
+  .well{
+    position:relative;width:340px;height:340px;margin:6px auto 0;
+    border-radius:50%;
+    background:
+      radial-gradient(circle at 50% 42%, #13191D 0%, #0C1216 58%, #080D10 100%);
+    box-shadow:
+      /* pah: ışık 10 yönünden */
+      inset 1.5px 1.5px 0 rgba(255,255,255,.09),
+      inset -1px -1px 0 rgba(0,0,0,.6),
+      /* yuva: 0 4px 8px %55 siyah */
+      inset 0 4px 8px rgba(0,0,0,.55),
+      /* alt dudak */
+      0 3px 0 rgba(0,0,0,.5),
+      0 0 0 1px rgba(255,255,255,.05),
+      0 14px 30px rgba(0,0,0,.4);
+  }
+  .well::after{ /* 3px alt dudak — profil veren tek şey */
+    content:"";position:absolute;left:12%;right:12%;bottom:-3px;height:3px;
+    border-radius:0 0 50% 50%/0 0 100% 100%;
+    background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0));
+  }
+  /* cam kapak: 3px kalın, üst kenarın sol %60'ında yakalama ışığı */
+  .cover{
+    position:absolute;inset:0;border-radius:50%;pointer-events:none;
+    background:linear-gradient(168deg,rgba(255,255,255,.065),rgba(255,255,255,.012) 46%,transparent 72%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.14);
+  }
+  .cover::before{
+    content:"";position:absolute;left:20%;top:1px;width:60%;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);
+  }
+  .well svg{position:absolute;inset:0;width:100%;height:100%}
+  /* mat çevre: 24px — okuma ortam döngüsünde hep okunur kalsın */
+  .readout{
+    position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:3px;text-align:center;
+    padding:24px;
+  }
+  .num{
+    font-family:var(--num);font-size:76px;font-weight:500;line-height:80px;
+    letter-spacing:-.045em;
+    /* genişlik sabit: %100'e yer var, rakam değişince merkez kaymaz */
+    font-variant-numeric:tabular-nums;
+  }
+  .target{
+    font-family:var(--num);font-size:13px;color:var(--ref);opacity:.85;
+  }
+  .target .d{ /* 9px içi boş elmas */
+    display:inline-block;width:9px;height:9px;margin-right:7px;
+    border:1px solid var(--ref);transform:rotate(45deg) translateY(-1px);
+    vertical-align:1px;opacity:.9;
+  }
+
+  /* mod + gerekçe: 2 saniyede ayırt edilebilir */
+  .automation{
+    display:flex;align-items:baseline;gap:10px;margin-top:auto;padding-top:14px;
+    border-top:1px solid var(--hair-2);
+  }
+  .auto-state{font-size:14px;font-weight:500}
+  .auto-state .dot{
+    display:inline-block;width:6px;height:6px;border-radius:50%;
+    background:var(--mint);margin-right:8px;vertical-align:1px;
+    box-shadow:0 0 8px rgba(79,227,190,.7);
+  }
+  .auto-why{font-size:13px;color:var(--text2)}
+
+  /* oda ışığı + molalar */
+  .side{padding:26px 28px 22px;display:flex;flex-direction:column}
+  .side .label{margin-bottom:8px}
+  .room-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .room-val{font-size:16px;font-weight:600}
+  .room-meta{font-family:var(--num);font-size:12px;color:var(--text3)}
+  /* kamera örneği: 8px gösterge, sabit */
+  .sampler{
+    display:flex;align-items:center;gap:8px;margin-top:6px;
+    font-family:var(--num);font-size:11.5px;color:var(--text3);
+  }
+  .sampler i{width:8px;height:8px;border-radius:50%;background:var(--mint);opacity:.9;flex:none}
+
+  .side-div{height:1px;background:var(--hair);margin:18px 0 16px}
+
+  /* ── FOCUS RAIL: ikinci imza ──────────────────────────────────── */
+  .rail-head{display:flex;align-items:flex-end;justify-content:space-between}
+  .rail-time{font-family:var(--num);font-size:28px;font-weight:500;line-height:34px;letter-spacing:-.02em}
+  .rail-unit{font-family:var(--num);font-size:11px;color:var(--text3);margin-left:6px}
+
+  /* 384×88 cam blok, 10px köşe, 3px görünür alt kenar */
+  .rail{
+    width:384px;height:88px;margin-top:10px;border-radius:10px;position:relative;
+    background:linear-gradient(170deg,rgba(255,255,255,.06),rgba(255,255,255,.015));
+    -webkit-backdrop-filter:blur(18px) saturate(115%);
+    backdrop-filter:blur(18px) saturate(115%);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.13),
+      inset 0 0 0 1px rgba(255,255,255,.06),
+      0 3px 0 rgba(0,0,0,.55),
+      0 10px 22px rgba(0,0,0,.35);
+    padding:16px 32px;
+    display:flex;flex-direction:column;justify-content:center;gap:11px;
+  }
+  /* 1px raylar kanalın 6px üstünde/altında */
+  .rail-rail{height:1px;background:linear-gradient(90deg,transparent,rgba(199,210,220,.30) 8%,rgba(199,210,220,.30) 92%,transparent);transition:transform 480ms cubic-bezier(.2,.75,.25,1)}
+  /* 320×8 kanal, 20 dilim × 12px + 4px boşluk */
+  .rail-channel{display:flex;gap:4px;height:8px;align-items:stretch}
+  .seg{
+    flex:1;border-radius:1px;background:rgba(255,255,255,.075);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+    transition:background 100ms linear, box-shadow 100ms linear;
+  }
+  .seg.on{background:linear-gradient(180deg,rgba(199,210,220,.95),rgba(199,210,220,.75));box-shadow:0 0 10px rgba(199,210,220,.35)}
+  .seg.now{background:linear-gradient(180deg,var(--mint),rgba(79,227,190,.7));box-shadow:0 0 12px rgba(79,227,190,.55)}
+
+  .rail-actions{display:flex;gap:8px;margin-top:12px}
+
+  /* son kararlar: ölçüm dili, süs değil */
+  .recent{display:flex;flex-direction:column;margin-top:6px}
+  .rec{
+    display:grid;grid-template-columns:46px 1fr auto;gap:10px;align-items:baseline;
+    padding:9px 0;border-top:1px solid var(--hair-2);
+  }
+  .rec:first-child{border-top:none}
+  .rec .t{font-family:var(--num);font-size:11.5px;color:var(--text3)}
+  .rec .w{font-size:12.5px;color:var(--text)}
+  .rec .m{font-family:var(--num);font-size:11px;color:var(--text3);text-align:right}
+  .btn{
+    height:40px;padding:0 16px;border-radius:9px;font-family:inherit;
+    font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;
+    align-items:center;gap:8px;border:1px solid var(--hair);
+    background:rgba(255,255,255,.045);color:var(--text);
+    transition:background .14s cubic-bezier(.2,0,.2,1), border-color .14s;
+  }
+  .btn:hover{background:rgba(255,255,255,.08)}
+  .btn.ghost{background:none;color:var(--text2)}
+  /* yuvalı tuş: 2px yolculuk, 90ms */
+  .btn.key{
+    background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.045));
+    box-shadow:0 3px 5px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.14);
+    transition:transform 90ms ease-out, box-shadow 90ms ease-out;
+  }
+  .btn.key:active{transform:translateY(2px);box-shadow:0 1px 2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.10)}
+
+  /* ── Kontrol bandı (136px) ────────────────────────────────────── */
+  .controls{
+    grid-area:controls;border-top:1px solid var(--hair);
+    padding:22px 30px;display:grid;
+    grid-template-columns:auto 1px auto 1px 1fr;gap:26px;align-items:center;
+  }
+  .ctrl-group{display:flex;flex-direction:column;gap:10px}
+  .ctrl-group .label{margin:0}
+  .seg{display:inline-flex;background:var(--recess);border-radius:9px;padding:3px;box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+  .seg button{
+    border:0;background:none;color:var(--text3);font-family:inherit;font-size:12.5px;
+    font-weight:500;padding:8px 16px;border-radius:7px;cursor:pointer;transition:all .14s cubic-bezier(.2,0,.2,1);
+  }
+  .seg button.on{background:rgba(255,255,255,.08);color:var(--text);box-shadow:0 1px 0 rgba(255,255,255,.10) inset,0 1px 3px rgba(0,0,0,.4)}
+  .vdiv{width:1px;height:60px;background:var(--hair)}
+
+  /* Kelvin: 240×8 şerit, 2×16 işaretçi — cam kapak altında */
+  .temp{display:flex;flex-direction:column;gap:10px;min-width:300px}
+  .temp-head{display:flex;align-items:baseline;gap:10px}
+  .temp-val{font-family:var(--num);font-size:28px;font-weight:500;line-height:34px;letter-spacing:-.02em}
+  .temp-val small{font-size:12px;color:var(--text3);margin-left:3px;font-weight:400}
+  .temp-cover{position:relative;width:240px;height:8px;border-radius:4px;overflow:visible}
+  .temp-scale{position:absolute;inset:0;border-radius:4px;
+    background:linear-gradient(90deg,#8FB4CC,#DCE6EC 38%,#F5E6D2 66%,var(--amber));}
+  /* 3px cam kapak: üst yakalama + alt koyu kenar */
+  .temp-cover::before{content:"";position:absolute;inset:0;border-radius:4px;
+    background:linear-gradient(180deg,rgba(255,255,255,.35),transparent 55%,rgba(0,0,0,.25));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.45), inset 0 -1px 0 rgba(0,0,0,.35);}
+  .temp-mark{position:absolute;top:-4px;width:2px;height:16px;left:44%;
+    background:var(--text);border-radius:1px;box-shadow:0 0 8px rgba(255,255,255,.5);z-index:2}
+  .temp-ends{display:flex;justify-content:space-between;width:240px;
+    font-family:var(--num);font-size:10.5px;color:var(--ref);opacity:.7}
+
+  /* ── Geçmiş şeridi (120px) ────────────────────────────────────── */
+  .history{
+    grid-area:history;border-top:1px solid var(--hair);padding:16px 30px 20px;
+    display:flex;flex-direction:column;
+  }
+  .history-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .history svg{width:100%;height:62px;display:block}
+
+  .footnote{
+    position:fixed;left:48px;bottom:22px;right:48px;
+    display:flex;justify-content:space-between;
+    font-family:var(--num);font-size:11px;color:var(--text3);z-index:4;
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    .chassis{animation:none}
+    .rail-rail,.seg,.btn,.seg button{transition:none}
+  }
+</style>
+</head>
+<body>
+
+<div class="ambient" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- ── başlık: gezinme burada, dock yok ─────────────────────────── -->
+<header class="header">
+  <div class="brand">
+    <span class="mark"></span>
+    <span class="brand-name">smart-screen</span>
+    <span class="brand-sub">instrument</span>
+  </div>
+  <nav class="nav">
+    <button class="on">Instrument</button>
+    <button>Profiles</button>
+    <button>History</button>
+    <button>Settings</button>
+  </nav>
+</header>
+
+<!-- ── tek şasi ─────────────────────────────────────────────────── -->
+<main class="chassis">
+
+  <!-- sahne -->
+  <section class="stage">
+    <!-- beyazlık -->
+    <div class="brightness">
+      <div class="label">Brightness</div>
+
+      <div class="well">
+        <svg viewBox="0 0 340 340" aria-hidden="true">
+          <g id="rings"></g>
+          <g id="ticks"></g>
+          <g id="scale-nums" fill="#6B777E" font-family="Geist Mono, monospace" font-size="10" text-anchor="middle"></g>
+          <path id="arc-target" fill="none" stroke="#C7D2DC" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/>
+          <path id="arc-now" fill="none" stroke="#4FE3BE" stroke-width="4" stroke-linecap="round"/>
+          <rect id="target-diamond" width="9" height="9" x="-4.5" y="-4.5" fill="none" stroke="#C7D2DC" stroke-width="1"/>
+          <circle id="now-halo" r="9" fill="#4FE3BE" fill-opacity=".16"/>
+          <circle id="now" r="4" fill="#4FE3BE"/>
+        </svg>
+        <div class="cover"></div>
+        <div class="readout">
+          <div class="num">78%</div>
+          <div class="target"><span class="d"></span>Target 72%</div>
+        </div>
+      </div>
+
+      <div class="automation">
+        <span class="auto-state"><span class="dot"></span>Auto · adjusting</span>
+        <span class="auto-why">room light stable, evening curve</span>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- oda ışığı + mola -->
+    <div class="side">
+      <div class="label">Room light</div>
+      <div class="room-row">
+        <span class="room-val">Dim</span>
+        <span class="room-meta">420 lux</span>
+      </div>
+      <div class="sampler"><i></i>Sampling… last sample 2 min ago</div>
+
+      <div class="side-div"></div>
+
+      <div class="rail-head">
+        <span class="label" style="margin:0">Next break</span>
+        <span><span class="rail-time" id="rail-time">06:42</span><span class="rail-unit">left</span></span>
+      </div>
+
+      <div class="rail">
+        <div class="rail-rail"></div>
+        <div class="rail-channel" id="rail-channel"></div>
+        <div class="rail-rail"></div>
+      </div>
+
+      <div class="rail-actions">
+        <button class="btn key" id="start-break">Start 20s break</button>
+        <button class="btn ghost" id="snooze">Snooze 5 min</button>
+      </div>
+
+      <div class="side-div"></div>
+
+      <div class="label" style="margin:0 0 4px">Recent</div>
+      <div class="recent">
+        <div class="rec"><span class="t">14:00</span><span class="w">theme → obsidyen</span><span class="m">evening curve</span></div>
+        <div class="rec"><span class="t">13:40</span><span class="w">brightness 74% → 72%</span><span class="m">dim room</span></div>
+        <div class="rec"><span class="t">13:39</span><span class="w">warmth → 39%</span><span class="m">5100 K</span></div>
+        <div class="rec"><span class="t">13:22</span><span class="w">held</span><span class="m">video.exe foreground</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- kontrol bandı -->
+  <section class="controls">
+    <div class="ctrl-group">
+      <span class="label">Mode</span>
+      <div class="seg">
+        <button class="on">Auto</button>
+        <button>Manual</button>
+      </div>
+    </div>
+
+    <div class="vdiv"></div>
+
+    <div class="ctrl-group">
+      <span class="label">Pause</span>
+      <button class="btn key" style="height:38px">Pause</button>
+    </div>
+
+    <div class="vdiv"></div>
+
+    <div class="temp">
+      <div class="temp-head">
+        <span class="temp-val">5100<small>K</small></span>
+        <span class="room-meta">warmth 39%</span>
+      </div>
+      <div class="temp-cover">
+        <div class="temp-scale"></div>
+        <span class="temp-mark"></span>
+      </div>
+      <div class="temp-ends"><span>6500 K</span><span>2700 K</span></div>
+    </div>
+  </section>
+
+  <!-- geçmiş -->
+  <section class="history">
+    <div class="history-head">
+      <span class="label">Brightness · last 24 h</span>
+      <span class="room-meta">profile hold 14:00–15:20</span>
+    </div>
+    <svg viewBox="0 0 1280 62" preserveAspectRatio="none" aria-hidden="true">
+      <g id="hist-grid" stroke="rgba(255,255,255,.05)" stroke-width="1"></g>
+      <rect x="756" y="0" width="86" height="62" fill="rgba(255,255,255,.035)"/>
+      <path id="hist-line" fill="none" stroke="#4FE3BE" stroke-width="1.5" stroke-linejoin="round"/>
+      <circle id="hist-dot" r="3.5" fill="#4FE3BE"/>
+    </svg>
+  </section>
+</main>
+
+<div class="footnote">
+  <span>Frames never saved · processed on this device</span>
+  <span>Ctrl+Alt+M sample · Ctrl+Alt+P pause · Ctrl+Alt+L lock</span>
+</div>
+
+<script>
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg";
+  const CX = 170, CY = 170, R = 160;
+
+  // ── 21 tik, 3 halka (Codex: 72 tik + 7 halka iki basamaklı okuma için fazla) ──
+  const rings = document.getElementById("rings");
+  for (let i = 1; i <= 3; i++) {
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", CX); c.setAttribute("cy", CY);
+    c.setAttribute("r", 74 + i * 22);
+    c.setAttribute("fill", "none");
+    c.setAttribute("stroke", "#fff");
+    c.setAttribute("stroke-opacity", (0.09 - i * 0.015).toFixed(3));
+    rings.appendChild(c);
+  }
+
+  const ticks = document.getElementById("ticks");
+  const N_TICKS = 21;
+  for (let i = 0; i < N_TICKS; i++) {
+    const a = (-225 + (270 * i) / (N_TICKS - 1)) * Math.PI / 180;
+    const major = i % 5 === 0;
+    const r1 = R - 3, r2 = R - (major ? 13 : 7);
+    const l = document.createElementNS(NS, "line");
+    l.setAttribute("x1", CX + Math.cos(a) * r1);
+    l.setAttribute("y1", CY + Math.sin(a) * r1);
+    l.setAttribute("x2", CX + Math.cos(a) * r2);
+    l.setAttribute("y2", CY + Math.sin(a) * r2);
+    l.setAttribute("stroke", "#fff");
+    l.setAttribute("stroke-opacity", major ? 0.34 : 0.14);
+    l.setAttribute("stroke-width", major ? 1.5 : 1);
+    l.setAttribute("stroke-linecap", "round");
+    ticks.appendChild(l);
+  }
+
+  const START = -225, SWEEP = 270, ARC_R = 128;
+  const pt = (deg, r) => {
+    const a = deg * Math.PI / 180;
+    return [CX + Math.cos(a) * r, CY + Math.sin(a) * r];
+  };
+  const arcPath = (frac, r) => {
+    const a0 = START, a1 = START + SWEEP * frac;
+    const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r);
+    const large = SWEEP * frac > 180 ? 1 : 0;
+    return `M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  };
+
+  const NOW = 0.78, TARGET = 0.72;
+  const arcNow = document.getElementById("arc-now");
+  const arcTgt = document.getElementById("arc-target");
+  arcNow.setAttribute("d", arcPath(NOW, ARC_R));
+  arcTgt.setAttribute("d", arcPath(TARGET, ARC_R));
+
+  const [nx, ny] = pt(START + SWEEP * NOW, ARC_R);
+  const [tx, ty] = pt(START + SWEEP * TARGET, ARC_R);
+  document.getElementById("now").setAttribute("cx", nx);
+  document.getElementById("now").setAttribute("cy", ny);
+  const halo = document.getElementById("now-halo");
+  halo.setAttribute("cx", nx); halo.setAttribute("cy", ny);
+  const dia = document.getElementById("target-diamond");
+  dia.setAttribute("x", (tx - 4.5).toFixed(1));
+  dia.setAttribute("y", (ty - 4.5).toFixed(1));
+  dia.setAttribute("transform", `rotate(45 ${tx.toFixed(1)} ${ty.toFixed(1)})`);
+
+  // ölçek sayıları
+  const scaleNums = document.getElementById("scale-nums");
+  for (const v of [0, 50, 100]) {
+    const [sx, sy] = pt(START + SWEEP * (v / 100), R + 24);
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", sx.toFixed(1));
+    t.setAttribute("y", (sy + 3.5).toFixed(1));
+    t.textContent = String(v);
+    scaleNums.appendChild(t);
+  }
+
+  // yay çizilişi: 320ms, overshoot yok
+  const len = arcNow.getTotalLength();
+  arcNow.style.strokeDasharray = len;
+  arcNow.style.strokeDashoffset = len;
+  requestAnimationFrame(() => {
+    arcNow.style.transition = "stroke-dashoffset 320ms cubic-bezier(.20,.75,.25,1)";
+    arcNow.style.strokeDashoffset = 0;
+  });
+
+  // ── Focus Rail: 20 dilim, dakikada bir dolar ─────────────────────
+  const channel = document.getElementById("rail-channel");
+  const SEGS = 20;
+  for (let i = 0; i < SEGS; i++) {
+    const s = document.createElement("span");
+    s.className = "seg";
+    channel.appendChild(s);
+  }
+  // 6:42 kaldı → 20-6.7 = 13.3 dakika geçmiş ≈ 13 dilim
+  const ELAPSED = 13;
+  [...channel.children].forEach((s, i) => {
+    if (i < ELAPSED) s.classList.add("on");
+    if (i === ELAPSED) s.classList.add("now");
+  });
+
+  // mola başlat: raylar 4px ayrılır, 480ms
+  let breakRunning = false;
+  const rails = document.querySelectorAll(".rail-rail");
+  const timeEl = document.getElementById("rail-time");
+  document.getElementById("start-break").addEventListener("click", () => {
+    if (breakRunning) return;
+    breakRunning = true;
+    rails[0].style.transform = "translateY(-4px)";
+    rails[1].style.transform = "translateY(4px)";
+    document.querySelector(".rail-actions").style.opacity = ".45";
+    let left = 20;
+    timeEl.textContent = "00:20";
+    timeEl.previousElementSibling; // no-op
+    const tick = setInterval(() => {
+      left--;
+      timeEl.textContent = "00:" + String(Math.max(left, 0)).padStart(2, "0");
+      const segs = [...channel.children];
+      const idx = Math.min(segs.length - 1, Math.floor((20 - left) * (segs.length / 20)));
+      for (let i = 0; i < segs.length; i++) {
+        if (i <= idx) { segs[i].classList.remove("on", "now"); }
+      }
+      if (left <= 0) {
+        clearInterval(tick);
+        breakRunning = false;
+        rails[0].style.transform = "";
+        rails[1].style.transform = "";
+        document.querySelector(".rail-actions").style.opacity = "";
+        timeEl.textContent = "20:00";
+      }
+    }, 1000);
+  });
+
+  // ── geçmiş: 1.5px çizgi, alan dolgusu YOK ───────────────────────
+  const grid = document.getElementById("hist-grid");
+  for (let i = 1; i < 6; i++) {
+    const x = (1280 / 6) * i;
+    const l = document.createElementNS(NS, "line");
+    l.setAttribute("x1", x); l.setAttribute("x2", x);
+    l.setAttribute("y1", 0); l.setAttribute("y2", 62);
+    grid.appendChild(l);
+  }
+  const HW = 1280, HH = 62;
+  const data = [[0,12],[2,30],[4,46],[6,38],[8,54],[10,44],[12,20],[14,26],[16,36],[18,28],[20,16],[22,10],[24,14]];
+  const hp = (h, v) => [(h / 24) * HW, HH - 4 - (v / 100) * (HH - 12)];
+  document.getElementById("hist-line").setAttribute(
+    "d", "M " + data.map(([h, v]) => hp(h, v).map(n => n.toFixed(1)).join(" ")).join(" L ")
+  );
+  const [hx, hy] = hp(22, 10);
+  const hd = document.getElementById("hist-dot");
+  hd.setAttribute("cx", hx); hd.setAttribute("cy", hy);
+
+  // ── gezinme ────────────────────────────────────────────────────
+  document.querySelectorAll(".nav button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".nav button").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+    });
+  });
+  document.querySelectorAll(".seg button").forEach((b) => {
+    b.addEventListener("click", () => {
+      b.parentElement.querySelectorAll("button").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+    });
+  });
+</script>
+</body>
+</html>
