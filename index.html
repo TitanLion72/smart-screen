@@ -69,7 +69,11 @@
   - Ayarlar kutu id'leri: `mode-box`, `warm-box`, `read-box`, `night-box`,
     `apps-box`, `break-box`, `game-box`, `voice-box`, `appearance-box`,
     `diag-box`, `advanced` (details; içinde `backup-box`+`lic-box`+`about-box`).
-  - İlk kullanım (3 adım): `#onboard` içinde `.onboard-step[data-step=
+  - Görünüm ayarları (v4.0): `#density-seg` (.seg-item[data-density=
+    comfortable|compact]) → `ss:density`, inline `--sp-*/--panel-gap` +
+    `html[data-density]`; `#hero-seg` (.seg-item[data-hero=full|calm]) →
+    `ss:heroMode` + `html[data-hero]`. Karar `src/density.ts` (saf, testli).
+    Sade modda eğri/okuma `templates.css` sonundaki blokla gizlenir.  - İlk kullanım (3 adım): `#onboard` içinde `.onboard-step[data-step=
     welcome|camera|first-read]`, ilerleme `.ob-dot[data-step-dot]`. Düğmeler
     `#onboard-next` · `#onboard-camera` / `#onboard-skip` · `#onboard-done`.
     Sonuç metinleri `#onboard-read`, `#onboard-ready`, `#onboard-cam-note`.
@@ -924,6 +928,24 @@
             <div class="field">
               <span class="field-label">Renkler</span>
               <div class="design-picker" id="design-picker" role="group" aria-label="Görünüm teması"></div>
+            </div>
+            <!-- v4.0: yoğunluk + ana kart modu. Küçük pencerede rahat boşluklar
+                 taşırıyor; geniş ekranda sıkı gereksiz. Kullanıcı seçsin. -->
+            <div class="field">
+              <span class="field-label">Yoğunluk</span>
+              <div class="seg" id="density-seg" role="group" aria-label="Yoğunluk">
+                <button class="seg-item" type="button" data-density="comfortable" aria-pressed="true">Rahat</button>
+                <button class="seg-item" type="button" data-density="compact" aria-pressed="false">Sıkı</button>
+              </div>
+              <div class="hint">Sıkı, küçük pencerede daha çok içerik sığdırır.</div>
+            </div>
+            <div class="field">
+              <span class="field-label">Ana kart</span>
+              <div class="seg" id="hero-seg" role="group" aria-label="Ana kart modu">
+                <button class="seg-item" type="button" data-hero="full" aria-pressed="true">Tam</button>
+                <button class="seg-item" type="button" data-hero="calm" aria-pressed="false">Sade</button>
+              </div>
+              <div class="hint">Sade: yalnız parlaklık rakamı ve tek cümle — eğri gizlenir.</div>
             </div>
             <div class="switch-line">
               <span>Günün rengi — saate göre kendisi seçsin</span>

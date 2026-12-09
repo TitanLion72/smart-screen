@@ -1429,3 +1429,30 @@ body::after {
 [data-template="dergi"] .st-row:has(#dot-warm) {
   display: none;
 }
+/* ═══ v4.0: ana kart "Sade" modu ═══
+   Kullanıcı yalnız rakam + cümleyi istiyorsa eğri ve ölçüm okuması gizlenir.
+   styles.css'e YAZILMAZ: bento/dergi kuralları burada tanımlı ve eşit
+   özgüllükte kaynak sırası kazanır (AGENTS.md "CSS katman sırası").
+   display:none !important yerine yalnız display: [hidden] global kuralı
+   ile çakışmıyor (bu öğeler hidden kullanmıyor). */
+html[data-hero="calm"] .hero-curve-side,
+html[data-hero="calm"] .hero-explain,
+html[data-hero="calm"] .hero-legend,
+html[data-hero="calm"] .hc-ticks {
+  display: none;
+}
+/* v4.0: "Sade" ana kart. Eğri gizlenince hero kısalıyor; üst satır içeriğe
+   iner ve alt satır kalan yeri alır (boş hero kutusu kalmaz). Yalnız Sade
+   modda: Tam modda 1040×740 bütçe ölçümü değişmesin. */
+html[data-hero="calm"] #page-panel {
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: start;
+}
+
+html[data-hero="calm"] #page-panel > .hero {
+  align-self: start;
+}
+
+html[data-hero="calm"] #page-panel > #monitor-box {
+  align-self: start;
+}

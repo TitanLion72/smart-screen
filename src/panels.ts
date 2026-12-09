@@ -36,6 +36,8 @@ import { barGeometry, todayLine } from "./summary";
 import { activityLine } from "./voice";
 import type { VoiceEvent } from "./voice";
 import { SETTING_GROUPS, filterGroups, foldTr, matchSetting } from "./settings-index";
+import { densityVars } from "./density";
+import type { Density } from "./density";
 import {
   FREE_MAX_PROFILES,
   MAX_PROFILES,
@@ -89,6 +91,7 @@ import {
   diagReportText,
   setMode,
   setSource,
+  log,
   setWarmMode,
   setWarmPercent,
   snoozeBreak,
@@ -1445,6 +1448,66 @@ function effMode(): Mode {
   return bound ? bound.mode : S.mode;
 }
 
+/**
+ * Yoğunluk + ana kart modu (v4.0).
+ *
+ * Karar `density.ts`'te (saf, testli); burada iki iş var:
+ * 1) özel CSS değişkenlerini `documentElement`'e yaz (--sp-*, --panel-gap)
+ * 2) `data-hero="calm"` ile eğri/okuma satırını gizle (CSS halleder)
+ *
+ * Değişkenler `:root`'a inline yazılır: şablon katmanı (`templates.css`)
+ * sonra yüklenir ama inline style her zaman kazanır.
+ */
+export function applyDensity(d: string): void {
+  const vars = densityVars(d as Density);
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  root.dataset.density = d === "compact" ? "compact" : "comfortable";
+}
+
+export function applyHeroMode(m: string): void {
+  const mode = m === "calm" ? "calm" : "full";
+  document.documentElement.dataset.hero = mode;
+}
+
+/** Segment çiftini (yoğunluk / ana kart) tek yerden bağla. */
+function bindSegPair(
+  rootId: string,
+  attr: string,
+  current: string,
+  onPick: (v: string) => void,
+): void {
+  const root = document.getElementById(rootId);
+  if (!root) return;
+  root.querySelectorAll<HTMLButtonElement>(`.seg-item[data-${attr}]`).forEach((b) => {
+    const v = b.dataset[attr] ?? "";
+    b.setAttribute("aria-pressed", v === current ? "true" : "false");
+    b.classList.toggle("active", v === current);
+    b.addEventListener("click", () => {
+      const next = b.dataset[attr] ?? "";
+      onPick(next);
+      root.querySelectorAll<HTMLButtonElement>(`.seg-item[data-${attr}]`).forEach((n) => {
+        const on = n.dataset[attr] === next;
+        n.setAttribute("aria-pressed", on ? "true" : "false");
+        n.classList.toggle("active", on);
+      });
+    });
+  });
+}
+
+function renderDensity(): void {
+  bindSegPair("density-seg", "density", getSetting("density", "comfortable"), (v) => {
+    setSetting("density", v);
+    applyDensity(v);
+    log(`yoğunluk: ${v === "compact" ? "sıkı" : "rahat"}`);
+  });
+  bindSegPair("hero-seg", "hero", getSetting("heroMode", "full"), (v) => {
+    setSetting("heroMode", v);
+    applyHeroMode(v);
+    log(`ana kart: ${v === "calm" ? "sade" : "tam"}`);
+  });
+}
+
 function renderHero(): void {
   const bright = S.lastAppliedBright;
   const target = S.targetPct;
@@ -2332,6 +2395,10 @@ export function bootWidgets(): void {
   renderAudit();
   // v4.0: ayar araması ilk açılışta hazır (sekme geçişini beklemez).
   wireSettingsSearch();
+  // v4.0: görünüm ayarları ilk açılışta uygulanır (yoğunluk + ana kart).
+  applyDensity(getSetting("density", "comfortable"));
+  applyHeroMode(getSetting("heroMode", "full"));
+  renderDensity();
   renderDiagnostics();
   buildModeCards();
   syncThemeChips();

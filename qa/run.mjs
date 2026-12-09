@@ -2294,6 +2294,57 @@ async function run() {
     }
     await shot("m-760-bento.png");
 
+    // v4.0: yoğunluk "Sıkı" + 760×600 — hiçbir şablon taşmamalı.
+    await page.evaluate(() => {
+      localStorage.setItem("ss:density", "compact");
+    });
+    await page.locator('.tab[data-tab="settings"]').click();
+    await page.waitForTimeout(150);
+    await page.locator('#density-seg .seg-item[data-density="compact"]').click();
+    await page.waitForTimeout(150);
+    const compactVars = await page.evaluate(() => ({
+      density: document.documentElement.dataset.density,
+      sp3: getComputedStyle(document.documentElement).getPropertyValue("--sp-3").trim(),
+    }));
+    check(compactVars.density === "compact", "yogunluk", `data-density=${compactVars.density}`);
+    check(compactVars.sp3 === "7px", "yogunluk", `sıkı --sp-3=${compactVars.sp3} (7px beklenirdi)`);
+    for (const tpl of TPLS) {
+      await page.evaluate((t) => {
+        document.documentElement.dataset.template = t;
+      }, tpl);
+      await page.waitForTimeout(90);
+      await checkOverflow(page, `sik-${tpl}-760`);
+    }
+    await shot("m-760-sik.png");
+    // Rahat'a dön: sonraki senaryolar varsayılan boşlukla koşsun.
+    await page.locator('#density-seg .seg-item[data-density="comfortable"]').click();
+    await page.waitForTimeout(120);
+
+    // v4.0: ana kart "Sade" — eğri ve okuma satırı gizlenir, rakam kalır.
+    await page.locator('#hero-seg .seg-item[data-hero="calm"]').click();
+    await page.waitForTimeout(150);
+    await openTab("panel");
+    await page.waitForTimeout(250);
+    check(
+      (await page.evaluate(() => document.documentElement.dataset.hero)) === "calm",
+      "ana-kart",
+      "data-hero=calm yazilmadi",
+    );
+    check(
+      await page.locator(".hero-curve-side").isHidden(),
+      "ana-kart",
+      "sade modda egri hala gorunuyor",
+    );
+    check(
+      await page.locator("#st-bright").isVisible(),
+      "ana-kart",
+      "sade modda parlaklik rakami kayboldu",
+    );
+    await page.locator('.tab[data-tab="settings"]').click();
+    await page.waitForTimeout(150);
+    await page.locator('#hero-seg .seg-item[data-hero="full"]').click();
+    await page.waitForTimeout(150);
+
     // Dergi masthead tarihi yalnız dergi'de görünür.
     await page.setViewportSize({ width: 1040, height: 740 });
     await page.evaluate(() => {
