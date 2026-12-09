@@ -18,7 +18,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { sendNotification } from "@tauri-apps/plugin-notification";
-import { DEFAULT_DESIGN_THEME, MODE_LABEL, SOURCE_LABEL } from "./catalog";
+import { MODE_LABEL, SOURCE_LABEL } from "./catalog";
 import type { Mode, Source } from "./catalog";
 import {
   autoPaletteDue,
@@ -1324,7 +1324,7 @@ export function setAutoPalette(v: boolean): void {
 export function applyAutoPalette(force = false): void {
   if (!S.autoPalette) return;
   const want = paletteForHour(new Date().getHours());
-  const current = document.documentElement.dataset.theme ?? DEFAULT_DESIGN_THEME;
+  const current = document.documentElement.dataset.theme ?? "obsidyen";
   if (
     !force &&
     !autoPaletteDue({

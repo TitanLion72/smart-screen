@@ -26,7 +26,7 @@ import { POLL_MS, eventAllowed, idleBucket, watchStep } from "./signals";
 import type { Signal } from "./signals";
 import type { VoiceEvent } from "./voice";
 import { toast } from "./toast";
-import { PURCHASE_URL, DESIGN_THEMES } from "./catalog";
+import { PURCHASE_URL } from "./catalog";
 
 const WATCH_MS = O.TICK_MS;
 
@@ -398,12 +398,6 @@ function wireFlyoutBridge(): void {
     } else if (action === "warm-step") {
       // value = +5 / −5; yoksa +5 varsayılır (menü "Artır").
       O.setWarmPercent(O.S.warmPercent + (ev.payload?.value ?? 5));
-    } else if (action === "theme-cycle") {
-      // Mevcut akış `setDesignTheme`; döngü burada, palet listesi katalogdan.
-      const ids = DESIGN_THEMES.map((t) => t.id);
-      const cur = document.documentElement.dataset.theme ?? "";
-      const next = ids[(Math.max(0, ids.indexOf(cur)) + 1) % ids.length];
-      if (next) P.setDesignTheme(next);
     } else if (action === "brightness-set") {
       // duzeltme (md.9): flyout slider'ının yazdığı değer ana duruma işlenir;
       // bir sonraki ss:state/ini render slider'ı eski değere geri çekmesin.
@@ -442,13 +436,6 @@ window.addEventListener("DOMContentLoaded", () => {
   // sessizce ölmüş olmasın — aynı ders v2.9'da autoPalette için alınmıştı.
   setupOnboarding();
   wireShortcuts();
-
-  // v2.9: "Günün rengi" bağlaması ERKEN yapılır. Boot'un ileriki adımları
-  // (güncelleme/flyout köprüsü) hata verirse bağlama ölmesin — bir kez
-  // sessizce çalışmayan özellik, hiç olmayan özellikten kötüdür.
-  O.bindAutoPalette((id) => P.setDesignTheme(id, { manual: false }));
-  // Açılışta açıksa hemen uygula (kullanıcı sonucu ilk bakışta görsün).
-  if (O.S.autoPalette) O.applyAutoPalette(true);
 
   // Boş log için yönlendirme (appendLog ilk satırda bu elemanı kaldırır).
   const logEmpty = document.createElement("div");

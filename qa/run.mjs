@@ -562,12 +562,12 @@ async function run() {
 
   // 2. Sekme gezinme + kapsam: her sekme kendi sayfasini acar, digeri kapanir.
   await scenario("catppuccin-macchiato", "dark", async ({ page, openTab, shot }) => {
-    // v2.2: sekme etiketleri Durum · Profiller · Geçmiş · Ayarlar (sirayla).
+    // v5: sekmeler Ingilizce (tek kimlik: instrument)
     const labels = await page.evaluate(() =>
       Array.from(document.querySelectorAll(".tab")).map((t) => (t.textContent ?? "").trim()),
     );
     check(
-      labels.join("|") === "Durum|Profiller|Geçmiş|Ayarlar",
+      labels.join("|") === "Instrument|Profiles|History|Settings",
       "sekme",
       `sekme etiketleri bozuk: ${JSON.stringify(labels)}`,
     );
@@ -1008,7 +1008,8 @@ async function run() {
     await page.waitForTimeout(250);
     const pillsBefore = await page.locator("#pf-apps-editor .tag-pill").count();
     check(pillsBefore > 0, "bagim", "İş profilinde uygulama etiketi yok (tohum bozuldu)");
-    await page.locator("#pf-apps-editor .tag-pill .tag-x").first().click();
+    await page.locator("#pf-apps-editor .tag-pill .tag-x").first().scrollIntoViewIfNeeded();
+      await page.locator("#pf-apps-editor .tag-pill .tag-x").first().click();
     await page.waitForTimeout(200);
     const pillsAfterRemove = await page.locator("#pf-apps-editor .tag-pill").count();
     check(pillsAfterRemove === pillsBefore - 1, "bagim", `× kaldirmadi: ${pillsBefore} -> ${pillsAfterRemove}`);
@@ -1022,6 +1023,7 @@ async function run() {
 
     // 2) Liste tamamen bosaltilirsa "Geri getir" tohum listesini doldurur.
     while ((await page.locator("#pf-apps-editor .tag-pill .tag-x").count()) > 0) {
+      await page.locator("#pf-apps-editor .tag-pill .tag-x").first().scrollIntoViewIfNeeded();
       await page.locator("#pf-apps-editor .tag-pill .tag-x").first().click();
       await page.waitForTimeout(120);
       await dismissToasts(page);
@@ -1797,37 +1799,9 @@ async function run() {
     check(applied !== null, "bagim-tema", "bağlı profilin teması 75 sn içinde uygulanmadı (dwell'e takılıyor)");
   }, "firefox.exe");
 
-  // 21d. "Günün rengi" (v3.1): varsayılan AÇIK, nota saat dilimi yazılır.
-  await scenario("catppuccin-macchiato", "dark", async ({ page, openTab }) => {
-    await openTab("settings");
-    const sw = page.locator("#auto-palette");
-    const pressed = await sw.getAttribute("aria-checked");
-    check(pressed === "true", "gunun-rengi", `auto-palette varsayılan açık değil: ${pressed}`);
-    const note = await text(page, "#auto-palette-note");
-    check(
-      note.includes("otomatik palet"),
-      "gunun-rengi",
-      `not saat dilimini göstermiyor: "${note.slice(0, 80)}"`,
-    );
-    // Elle palet seçimi otomatiği EZMEZ ama 10 dk korunur: seçim uygulanmalı.
-    await page.locator('#design-picker [data-design="gece"]').click();
-    await page.waitForTimeout(300);
-    const theme = await page.evaluate(() => document.documentElement.dataset.theme);
-    check(theme === "gece", "gunun-rengi", `elle seçim uygulanmadı: ${theme}`);
-    // Kapatınca not "kapalı" der ve otomatik yazma durur.
-    await sw.click();
-    await page.waitForTimeout(300);
-    const note2 = await text(page, "#auto-palette-note");
-    check(
-      note2.includes("Kapalıyken"),
-      "gunun-rengi",
-      `kapatınca not değişmedi: "${note2.slice(0, 60)}"`,
-    );
-    await sw.click();
-    await page.waitForTimeout(300);
-  });
+  // v5: 21d (Günün rengi / palet seçici) kaldırıldı — palet sistemi yok.
 
-  // 21e. v3.2: kamera ifşası, gece özeti, kısayol, yedekleme.
+// 21e. v3.2: kamera ifşası, gece özeti, kısayol, yedekleme.
   //      Onboarding burada `onboard: false` ile AÇIK bırakılır (diğer tüm
   //      senaryolarda kapatılır — modal olduğu için her şeyi örtüyordu).
   await scenario(
@@ -2157,208 +2131,8 @@ async function run() {
   //     - seçici gerçekten data-* yazıyor ve kalıcılaşıyor mu
   //     - 1040×740'ta Durum sayfası kaydırmasız mı (PLAN-v3 §7 bütçesi)
   //     - 28 kombinasyonun karesi gözle incelemek için diske düşüyor
-  await scenario("catppuccin-macchiato", "dark", async ({ page, openTab, shot }) => {
-    await page.setViewportSize({ width: 1040, height: 740 });
-    await openTab("settings");
-    // Görünüm kartı artık Gelişmiş'in dışında — gözle de doğrula.
-    await page.locator("#appearance-box").scrollIntoViewIfNeeded();
-    await page.waitForTimeout(200);
-    await shot("m-ayarlar.png");
-    const tplBtns = page.locator("#template-picker .design-card");
-    const palBtns = page.locator("#design-picker .design-card");
-    // v2.8: beklenen sayı SABİT DEĞİL, `palette.css`ten türetilir — yeni
-    // palet eklenince QA "beklenen 7" diye yanlış kırmızı yakmasın, ama
-    // kart üretimi bozulursa yine yakalasın.
-    const paletteIds = [
-      ...readFileSync(join(root, "src/palette.css"), "utf8").matchAll(
-        /\[data-theme="([a-z0-9-]+)"\]/g,
-      ),
-    ].map((m) => m[1]);
-    const expectedPalettes = paletteIds.length + 1; // + obsidyen (:root)
-    check(
-      (await tplBtns.count()) === 4,
-      "matris",
-      `şablon kartı=${await tplBtns.count()} (beklenen 4)`,
-    );
-    check(
-      (await palBtns.count()) === expectedPalettes,
-      "matris",
-      `palet kartı=${await palBtns.count()} (beklenen ${expectedPalettes})`,
-    );
+  // v5: palet sistemi kaldırıldı — bu senaryo silindi
 
-    const TPLS = ["bento", "sahne", "dergi", "konsol"];
-    const PALS = ["obsidyen", ...paletteIds];
-
-    // Şablon seçimi: gerçek tıklama → data-template + kalıcılık + aria.
-    for (const id of TPLS) {
-      await page.locator(`#template-picker [data-template="${id}"]`).click();
-      await page.waitForTimeout(160);
-      const got = await page.evaluate(() => document.documentElement.dataset.template);
-      check(got === id, "matris", `şablon uygulanmadı: ${id} → ${got}`);
-      const pressed = await page
-        .locator(`#template-picker [data-template="${id}"]`)
-        .getAttribute("aria-pressed");
-      check(pressed === "true", "matris", `şablon aria-pressed yanlış: ${id} → ${pressed}`);
-      const saved = await page.evaluate(() => localStorage.getItem("ss:template"));
-      check(saved === id, "matris", `şablon kalıcı olmadı: ${id} → ${saved}`);
-    }
-
-    // Palet seçimi: aynı sözleşme (data-theme + ss:designTheme).
-    for (const id of PALS) {
-      await page.locator(`#design-picker [data-design="${id}"]`).click();
-      await page.waitForTimeout(120);
-      const got = await page.evaluate(() => document.documentElement.dataset.theme);
-      check(got === id, "matris", `palet uygulanmadı: ${id} → ${got}`);
-      const saved = await page.evaluate(() => localStorage.getItem("ss:designTheme"));
-      check(saved === id, "matris", `palet kalıcı olmadı: ${id} → ${saved}`);
-    }
-
-    // Varsayılan şablon (temiz kurulum) bento olmalı.
-    const def = await page.evaluate(() => {
-      localStorage.removeItem("ss:template");
-      return null;
-    });
-    void def;
-
-    // Bütçe + matris kareleri: Durum sayfası, her şablon × palet.
-    await openTab("panel");
-    const budget = [];
-    for (const tpl of TPLS) {
-      for (const pal of PALS) {
-        await page.evaluate(
-          ([t, p]) => {
-            document.documentElement.dataset.template = t;
-            document.documentElement.dataset.theme = p;
-          },
-          [tpl, pal],
-        );
-        await page.waitForTimeout(90);
-        if (pal === "obsidyen") {
-          const m = await page.evaluate(() => {
-            const p = document.querySelector(".page:not([hidden])");
-            if (!p) return { over: -1 };
-            const h = (sel) => {
-              const n = p.querySelector(sel);
-              return n ? Math.round(n.getBoundingClientRect().height) : 0;
-            };
-            return {
-              over: Math.round(p.scrollHeight - p.clientHeight),
-              client: Math.round(p.clientHeight),
-              hero: h(".hero"),
-              monitors: h("#monitor-box"),
-              asym: h(".asym"),
-              parts: (() => {
-                const a = p.querySelector(".asym");
-                if (!a) return "";
-                const prev = a.style.alignItems;
-                a.style.alignItems = "start";
-                const out = [...a.querySelectorAll(".panel-box")]
-                  .map((n) => `${n.querySelector(".box-title")?.textContent ?? "?"}=${Math.round(n.getBoundingClientRect().height)}`)
-                  .join(",");
-                a.style.alignItems = prev;
-                const one = (sel) => {
-                  const n = p.querySelector(sel);
-                  return n ? Math.round(n.getBoundingClientRect().height) : 0;
-                };
-                return `${out} | monlist=${one("#monitor-list")} ctrl=${one(".monitor-ctrl")} note=${one("#monitor-mode-note")} log=${one(".log")} st-row=${one(".st-row")} asymgap=${one(".asym")}`;
-              })(),
-            };
-          });
-          budget.push(
-            `${tpl}:${m.over} (ch=${m.client} hero=${m.hero} mon=${m.monitors} asym=${m.asym})\n      ${m.parts}`,
-          );
-          // Her şablon 1040×740'ta kaydırmasız olmalı (PLAN-v3 §7).
-          check(m.over <= 2, "butce", `${tpl}: Durum sayfası ${m.over}px kaydırıyor (1040×740)`);
-        }
-        await shot(`m-${tpl}-${pal}.png`);
-        if (pal === "obsidyen") {
-          await openTab("settings");
-          await page.waitForTimeout(120);
-          await shot(`m-${tpl}-ayarlar.png`);
-          await openTab("panel");
-          await page.waitForTimeout(120);
-        }
-      }
-    }
-    console.log(`  şablon bütçesi (px): ${budget.join(" · ")}`);
-
-    // Dar pencere (760×600): kaydırma serbest ama yatay taşma olmamalı.
-    await page.setViewportSize({ width: 760, height: 600 });
-    for (const tpl of TPLS) {
-      await page.evaluate((t) => {
-        document.documentElement.dataset.template = t;
-        document.documentElement.dataset.theme = "obsidyen";
-      }, tpl);
-      await page.waitForTimeout(90);
-      await checkOverflow(page, `matris-${tpl}-760`);
-    }
-    await shot("m-760-bento.png");
-
-    // v4.0: yoğunluk "Sıkı" + 760×600 — hiçbir şablon taşmamalı.
-    await page.evaluate(() => {
-      localStorage.setItem("ss:density", "compact");
-    });
-    await page.locator('.tab[data-tab="settings"]').click();
-    await page.waitForTimeout(150);
-    await page.locator('#density-seg .seg-item[data-density="compact"]').click();
-    await page.waitForTimeout(150);
-    const compactVars = await page.evaluate(() => ({
-      density: document.documentElement.dataset.density,
-      sp3: getComputedStyle(document.documentElement).getPropertyValue("--sp-3").trim(),
-    }));
-    check(compactVars.density === "compact", "yogunluk", `data-density=${compactVars.density}`);
-    check(compactVars.sp3 === "7px", "yogunluk", `sıkı --sp-3=${compactVars.sp3} (7px beklenirdi)`);
-    for (const tpl of TPLS) {
-      await page.evaluate((t) => {
-        document.documentElement.dataset.template = t;
-      }, tpl);
-      await page.waitForTimeout(90);
-      await checkOverflow(page, `sik-${tpl}-760`);
-    }
-    await shot("m-760-sik.png");
-    // Rahat'a dön: sonraki senaryolar varsayılan boşlukla koşsun.
-    await page.locator('#density-seg .seg-item[data-density="comfortable"]').click();
-    await page.waitForTimeout(120);
-
-    // v4.0: ana kart "Sade" — eğri ve okuma satırı gizlenir, rakam kalır.
-    await page.locator('#hero-seg .seg-item[data-hero="calm"]').click();
-    await page.waitForTimeout(150);
-    await openTab("panel");
-    await page.waitForTimeout(250);
-    check(
-      (await page.evaluate(() => document.documentElement.dataset.hero)) === "calm",
-      "ana-kart",
-      "data-hero=calm yazilmadi",
-    );
-    check(
-      await page.locator(".hero-curve-side").isHidden(),
-      "ana-kart",
-      "sade modda egri hala gorunuyor",
-    );
-    check(
-      await page.locator("#st-bright").isVisible(),
-      "ana-kart",
-      "sade modda parlaklik rakami kayboldu",
-    );
-    await page.locator('.tab[data-tab="settings"]').click();
-    await page.waitForTimeout(150);
-    await page.locator('#hero-seg .seg-item[data-hero="full"]').click();
-    await page.waitForTimeout(150);
-
-    // Dergi masthead tarihi yalnız dergi'de görünür.
-    await page.setViewportSize({ width: 1040, height: 740 });
-    await page.evaluate(() => {
-      document.documentElement.dataset.template = "dergi";
-    });
-    await page.waitForTimeout(120);
-    check(await page.locator("#mast-date").isVisible(), "matris", "dergi'de masthead tarihi görünmüyor");
-    check((await text(page, "#mast-date")).length > 3, "matris", "masthead tarihi boş");
-    await page.evaluate(() => {
-      document.documentElement.dataset.template = "bento";
-    });
-    await page.waitForTimeout(120);
-    check(await page.locator("#mast-date").isHidden(), "matris", "bento'da masthead tarihi görünüyor");
-  });
 
   await browser.close();
   server.close();

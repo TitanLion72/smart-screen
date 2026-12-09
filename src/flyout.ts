@@ -28,7 +28,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { emit, listen } from "@tauri-apps/api/event";
 import { toast } from "./toast";
-import { DEFAULT_DESIGN_THEME, DEFAULT_TEMPLATE, DESIGN_THEMES, TEMPLATES } from "./catalog";
 
 type SsState = {
   brightness?: number | null;
@@ -64,34 +63,9 @@ const hdrEl = el<HTMLElement>("fx-hdr");
 const versionEl = el<HTMLElement>("fx-version");
 
 /* ═══════════════ Görünüm eksenleri (v2.7) ═══════════════
-   Flyout, ana pencereyle AYNI ayarı giyer: `ss:template` + `ss:designTheme`.
    İki pencere aynı origin'de yaşadığı için localStorage ortaktır; yine de
    `ss:state` bu alanları taşır (ana pencere ayarı değiştirince anında). */
 
-const TEMPLATE_IDS = new Set(TEMPLATES.map((t) => t.id));
-const PALETTE_IDS = new Set(DESIGN_THEMES.map((t) => t.id));
-
-function readSetting(key: string): string | null {
-  try {
-    return localStorage.getItem("ss:" + key);
-  } catch {
-    return null;
-  }
-}
-
-function applyTemplate(id: string | null | undefined): void {
-  document.documentElement.dataset.template = id && TEMPLATE_IDS.has(id) ? id : DEFAULT_TEMPLATE;
-}
-
-function applyPalette(id: string | null | undefined): void {
-  document.documentElement.dataset.theme = id && PALETTE_IDS.has(id) ? id : DEFAULT_DESIGN_THEME;
-}
-
-/** Diskten (ortak localStorage) tazele — pencere her açıldığında çağrılır. */
-function syncLivery(): void {
-  applyTemplate(readSetting("template") ?? DEFAULT_TEMPLATE);
-  applyPalette(readSetting("designTheme") ?? DEFAULT_DESIGN_THEME);
-}
 
 let committed = 0; // son BAŞARILI brightness_set değeri (geri dönüş tabanı)
 let pausedUntil = 0; // epoch ms; 0 = duraklatma yok
@@ -208,9 +182,6 @@ function applyState(s: SsState): void {
   if (typeof s.locked === "boolean") setToggle(lockBtn, s.locked);
   if (typeof s.dayOff === "boolean") setToggle(dayOffBtn, s.dayOff);
   if (typeof s.hdr === "boolean") hdrEl.hidden = !s.hdr;
-  // Görünüm: alan varsa uygula (yoksa diskteki değer korunur).
-  if (s.template !== undefined && s.template !== null) applyTemplate(s.template);
-  if (s.designTheme !== undefined && s.designTheme !== null) applyPalette(s.designTheme);
 
   const target =
     typeof s.target === "number"
@@ -300,11 +271,8 @@ void listen<SsState>("ss:state", (ev) => applyState(ev.payload)).catch((err) =>
 /* Pencere her gösterildiğinde ayarları tazele: kullanıcı ana pencerede
    şablonu değiştirip flyout'u açtığında eski görünüm kalmasın. `focus`
    flyout gösterilirken backend tarafından odaklanınca tetiklenir. */
-window.addEventListener("focus", syncLivery);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) syncLivery();
 });
-syncLivery();
 
 brightSub.textContent = "ulaşılmak istenen değer yok";
 updatePauseButton();

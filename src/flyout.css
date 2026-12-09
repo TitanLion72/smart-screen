@@ -12,9 +12,9 @@
    Renk dışı değerler burada tanımlanır.
    ════════════════════════════════════════════════════════════════════ */
 
-@import "./palette.css";
-
 :root {
+  /* v5: flyout ayrı palet TANIMLAMAZ — ana pencereyle aynı token'lar.
+     (styles.css :root'u iki pencere için tek kaynaktır.) */
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
@@ -22,10 +22,8 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-1: 120ms;
   --dur-2: 180ms;
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
-    "SF Pro Text", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SF Mono",
-    Consolas, "Courier New", monospace;
+  --font-sans: "Geist", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -33,6 +31,36 @@
   --sp-5: 24px;
   --sp-6: 32px;
 
+  /* renk: styles.css token'larıyla aynı varsayılanlar (tek kimlik) */
+  --bg-0: #101519;
+  --bg-1: #171f24;
+  --bg-2: #0b1013;
+  --surface-1: #1a2329;
+  --surface-2: #1e282e;
+  --surface-3: #232e35;
+  --input: #0d1317;
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-standard: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text-1: #e5edf0;
+  --text-2: #a8b5be;
+  --text-3: #8d9ca5;
+  --text-4: #6b777e;
+  --accent: #50e4c5;
+  --accent-hover: #79eed6;
+  --accent-active: #3ec9ad;
+  --accent-soft: rgba(80, 228, 197, 0.12);
+  --accent-ring: rgba(80, 228, 197, 0.35);
+  --on-accent: #06231d;
+  --success: #7fc9a8;
+  --success-soft: rgba(127, 201, 168, 0.12);
+  --warning: #e8b165;
+  --warning-soft: rgba(232, 177, 101, 0.12);
+  --danger: #ef7f72;
+  --danger-soft: rgba(239, 127, 114, 0.12);
+  --track: #0b1013;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --inner-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.5;

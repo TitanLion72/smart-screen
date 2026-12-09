@@ -11,15 +11,10 @@
  */
 
 import {
-  ACCENTS,
-  DEFAULT_DESIGN_THEME,
-  DEFAULT_TEMPLATE,
-  DESIGN_THEMES,
   MODE_LABEL,
   MODE_OPTIONS,
   SOURCE_LABEL,
   SOURCE_OPTIONS,
-  TEMPLATES,
   THEMES,
 } from "./catalog";
 import type { Mode, Source, ThemeEntry } from "./catalog";
@@ -71,8 +66,6 @@ import {
   pauseRemainingText,
   pickTheme,
   restoreDefaultLists,
-  paletteForHour,
-  palettePhaseLabel,
   restoreSeeds,
   saveDraft,
   selectForEdit,
@@ -85,8 +78,6 @@ import {
   closeEditor,
   setGameBright,
   setGate,
-  setAutoPalette,
-  noteManualPalette,
   runDiagnostics,
   diagReportText,
   setMode,
@@ -331,119 +322,9 @@ function syncThemeChips(): void {
   });
 }
 
-// ---------- şablon (v2.6, ikinci eksen) ----------
-
-/**
- * `<html data-template>` yazar + kalıcılaştırır. Şablon yalnız geometri,
- * tipografi ve gezinmeyi değiştirir; renk `data-theme` paletinden gelir.
- */
-export function setTemplate(id: string): void {
-  const valid = TEMPLATES.some((t) => t.id === id) ? id : DEFAULT_TEMPLATE;
-  const changed = document.documentElement.dataset.template !== valid;
-  document.documentElement.dataset.template = valid;
-  setSetting("template", valid);
-  el("template-picker").querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
-    const on = b.dataset.template === valid;
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.classList.toggle("active", on);
-  });
-  // v2.8: düzen değişimi görünür geri bildirim verir — flyout da aynı
-  // şablonu giydiği için kullanıcı "nerede değişti" diye aramasın.
-  if (changed) {
-    const t = TEMPLATES.find((x) => x.id === valid);
-    toast.info(`Düzen: ${t?.label ?? valid}`, { detail: t?.note });
-  }
-}
-
-/** Açılışta kaydedilmiş şablonu uygular (varsayılan bento). */
-export function initTemplate(): void {
-  const saved = getSetting("template", DEFAULT_TEMPLATE);
-  const valid = TEMPLATES.some((t) => t.id === saved) ? saved : DEFAULT_TEMPLATE;
-  document.documentElement.dataset.template = valid;
-}
-
-function renderTemplates(): void {
-  const host = el("template-picker");
-  host.replaceChildren();
-  const current = document.documentElement.dataset.template ?? DEFAULT_TEMPLATE;
-  for (const t of TEMPLATES) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "design-card template-card";
-    b.dataset.template = t.id;
-    b.title = t.note;
-    b.setAttribute("aria-label", `${t.label} — ${t.note}`);
-    b.setAttribute("aria-pressed", t.id === current ? "true" : "false");
-    if (t.id === current) b.classList.add("active");
-
-    // İskelet önizleme: şablonun kendi geometrisini 3-4 blokla anlatır.
-    const sk = document.createElement("span");
-    sk.className = `tpl-skel tpl-${t.id}`;
-    sk.setAttribute("aria-hidden", "true");
-    sk.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
-
-    const label = document.createElement("span");
-    label.className = "design-label";
-    label.textContent = t.label;
-
-    b.append(sk, label);
-    b.addEventListener("click", () => setTemplate(t.id));
-    host.append(b);
-  }
-}
-
-// ---------- tasarım teması (görünüm) ----------
-
-/**
- * `<html data-theme>` yazar + kalıcılaştırır. Palet CSS'te tanımlı.
- *
- * `manual: false` → bu değişiklik "Günün rengi" tarafından yapıldı; elle
- * seçim sayılmaz ve 10 dk dwell penceresini **başlatmaz**. Aksi halde
- * otomatik palet kendi kendini kilitleyip günde birkaç kez dönebiliyordu.
- */
-export function setDesignTheme(id: string, opts: { manual?: boolean } = {}): void {
-  const changed = document.documentElement.dataset.theme !== id;
-  document.documentElement.dataset.theme = id;
-  setSetting("designTheme", id);
-  if (opts.manual !== false) noteManualPalette();
-  el("design-picker").querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
-    const on = b.dataset.design === id;
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.classList.toggle("active", on);
-  });
-  // v2.8.1: palet değişti → o paletin vurgusu geçerli (yabancı renk sızmaz).
-  applyAccentForPalette(id);
-  // Toast YALNIZ elle seçimde: "Günün rengi" saat başı paleti kendisi
-  // değiştirdiğinde bildirim çıkarmak gürültü (v3.1). Otomatik arka plan
-  // değişimi kullanıcıyı dürtmez; sonucu zaten ekranda görünür.
-  if (changed && opts.manual !== false) {
-    const t = DESIGN_THEMES.find((x) => x.id === id);
-    toast.ok(`Renkler: ${t?.label ?? id}`, { detail: t?.note });
-  }
-}
-
-/** Açılışta kaydedilmiş temayı uygular. */
-export function initDesignTheme(): void {
-  const saved = getSetting("designTheme", DEFAULT_DESIGN_THEME);
-  const valid = DESIGN_THEMES.some((t) => t.id === saved) ? saved : DEFAULT_DESIGN_THEME;
-  document.documentElement.dataset.theme = valid;
-}
-
-/** "Günün rengi" notunu S'ten yazar (her render'da; palet kartları değil). */
-function renderAutoPaletteNote(): void {
-  const note = el("auto-palette-note");
-  if (S.autoPalette) {
-    const hour = new Date().getHours();
-    const phase = palettePhaseLabel(hour);
-    const target = paletteForHour(hour);
-    note.textContent =
-      `Şu an ${phase} · otomatik palet: ${target}. ` +
-      "Sabah aydınlık, akşam sıcak, gece derin palet seçilir; elle seçtiğin renk 10 dk korunur.";
-  } else {
-    note.textContent =
-      "Kapalıyken renk seçimin sabit kalır. Açıksa palet saat dilimine göre değişir; elle seçtiğin renk 10 dk korunur.";
-  }
-}
+/* v5: şablon (bento/sahne/dergi/konsol) ve palet (7 renk) sistemi
+   KALDIRILDI — tek kimlik "optik enstrüman". Renk anlam taşır:
+   --live (canlı çıktı), --warm (ekran sıcaklığı), --ref (referans). */
 
 // ---------- uygulama temaları (v3.3, C5) ----------
 
@@ -770,134 +651,6 @@ export async function loadAppThemes(): Promise<void> {
   }
   appRowsSig = "";
   renderAppThemes();
-}
-
-function renderDesignThemes(): void {
-  const host = el("design-picker");
-  host.replaceChildren();
-  const current = document.documentElement.dataset.theme ?? DEFAULT_DESIGN_THEME;
-  // v3.1: "Günün rengi" açıkken hangi paletin neden seçildiği görünür olsun.
-  // (Not ayrı fonksiyonda: renderAll her turda onu tazeliyor, kartlar değil.)
-  renderAutoPaletteNote();
-  for (const t of DESIGN_THEMES) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "design-card";
-    b.dataset.design = t.id;
-    b.title = t.note;
-    b.setAttribute("aria-label", `${t.label} — ${t.note}`);
-    b.setAttribute("aria-pressed", t.id === current ? "true" : "false");
-    if (t.id === current) b.classList.add("active");
-
-    const strip = document.createElement("span");
-    strip.className = "design-strip";
-    strip.style.setProperty("--d-bg", t.swatch.bg);
-    strip.style.setProperty("--d-surface", t.swatch.surface);
-    strip.style.setProperty("--d-accent", t.swatch.accent);
-
-    const label = document.createElement("span");
-    label.className = "design-label";
-    label.textContent = t.label;
-
-    const note = document.createElement("span");
-    note.className = "design-note";
-    note.textContent = t.note;
-
-    b.append(strip, label, note);
-    b.addEventListener("click", () => setDesignTheme(t.id));
-    host.append(b);
-  }
-}
-
-// ---------- vurgu rengi ----------
-
-/**
- * v2.8.1 — vurgu rengi artık PALET BAŞINA hatırlanır.
- *
- * Eski davranış: `[data-accent]` blokları `--accent`ı global ezip kalıcıydı;
- * bir kez "Şampanya" seçen kullanıcı, hangi paleti seçerse seçsin altın
- * vurgu görüyordu ("ilk temadaki sarı her yerde var" şikâyeti). Ayrıca her
- * paletin kendi vurgusu vardı ama hiç görünmüyordu.
- *
- * Yeni davranış: varsayılan `palette` — paletin KENDİ vurgusu (`--accent-base`).
- * Kullanıcı bir palet içinde vurgu seçerse yalnız o palette saklanır
- * (`ss:accents` = { palet: vurgu }); palet değişince o paletin kaydı geçerli
- * olur, yoksa paletin kendi rengi görünür. Yabancı renk sızamaz.
- */
-type AccentMap = Record<string, string>;
-
-function readAccentMap(): AccentMap {
-  try {
-    const raw = getSetting("accents", "{}");
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as AccentMap)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeAccentMap(map: AccentMap): void {
-  try {
-    setSetting("accents", JSON.stringify(map));
-  } catch {
-    /* storage yoksa oturum içi kalır */
-  }
-}
-
-function currentPaletteId(): string {
-  return document.documentElement.dataset.theme ?? DEFAULT_DESIGN_THEME;
-}
-
-/** Paletin kayıtlı vurgusunu uygular; kayıt yoksa paletin kendi rengi. */
-function applyAccentForPalette(paletteId: string): void {
-  const map = readAccentMap();
-  const want = map[paletteId] ?? "palette";
-  const valid = want === "palette" || ACCENTS.some((a) => a.id === want && a.id !== "palette");
-  setAccent(valid ? want : "palette", false);
-}
-
-function setAccent(id: string, persist = true): void {
-  const safe = id === "palette" || ACCENTS.some((a) => a.id === id) ? id : "palette";
-  if (safe === "palette") {
-    // Paletin kendi vurgusu: override katmanını tamamen kaldır.
-    delete document.documentElement.dataset.accent;
-  } else {
-    document.documentElement.dataset.accent = safe;
-  }
-  if (persist) {
-    const map = readAccentMap();
-    map[currentPaletteId()] = safe;
-    writeAccentMap(map);
-  }
-  el("accent-picker").querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
-    const on = b.dataset.accent === safe;
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.classList.toggle("active", on);
-  });
-}
-
-function renderAccents(): void {
-  const host = el("accent-picker");
-  host.replaceChildren();
-  for (const a of ACCENTS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "swatch";
-    b.title = a.id === "palette" ? "Paletin kendi rengi" : a.label;
-    b.setAttribute("aria-label", a.label);
-    b.dataset.accent = a.id;
-    // "palette" yuvarlağı paletin KENDİ rengini gösterir (canlı).
-    b.style.setProperty("--sw", a.id === "palette" ? "var(--accent-base)" : a.hex);
-    if (a.id === "palette") b.classList.add("swatch-auto");
-    b.addEventListener("click", () => setAccent(a.id));
-    host.append(b);
-  }
-  // v2.4: görünüm teması da açılışta uygulanır (palet CSS'te).
-  initDesignTheme();
-  // v2.8.1: vurgu palet başına — açılışta o paletin kaydı uygulanır.
-  applyAccentForPalette(currentPaletteId());
 }
 
 // ---------- kontrast denetimi ----------
@@ -1508,6 +1261,110 @@ function renderDensity(): void {
   });
 }
 
+
+// ---------- kadran (optik enstrüman) ----------
+
+const DIAL_CX = 170;
+const DIAL_CY = 170;
+const DIAL_R = 160;
+const DIAL_START = -225; // derece
+const DIAL_SWEEP = 270;
+const DIAL_ARC_R = 128;
+const DIAL_NS = "http://www.w3.org/2000/svg";
+
+function dialPoint(deg: number, r: number): [number, number] {
+  const a = (deg * Math.PI) / 180;
+  return [DIAL_CX + Math.cos(a) * r, DIAL_CY + Math.sin(a) * r];
+}
+
+function dialArcPath(frac: number, r: number): string {
+  const a1 = DIAL_START + DIAL_SWEEP * Math.min(1, Math.max(0, frac));
+  const [x0, y0] = dialPoint(DIAL_START, r);
+  const [x1, y1] = dialPoint(a1, r);
+  const large = DIAL_SWEEP * frac > 180 ? 1 : 0;
+  return `M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+}
+
+/**
+ * Kadranın sabit iskeleti: 3 eşmerkezli halka + 21 tik (her 5'te bir uzun).
+ * Bir kez çizilir; değer değişince yalnız yay ve işaretçiler oynar.
+ */
+function initDial(): void {
+  const rings = document.getElementById("dial-rings");
+  const ticks = document.getElementById("dial-ticks");
+  if (!rings || !ticks) return;
+  if (rings.childElementCount > 0) return;
+
+  for (let i = 1; i <= 3; i++) {
+    const c = document.createElementNS(DIAL_NS, "circle");
+    c.setAttribute("cx", String(DIAL_CX));
+    c.setAttribute("cy", String(DIAL_CY));
+    c.setAttribute("r", String(74 + i * 22));
+    c.setAttribute("fill", "none");
+    c.setAttribute("stroke", "#fff");
+    c.setAttribute("stroke-opacity", (0.09 - i * 0.015).toFixed(3));
+    rings.appendChild(c);
+  }
+
+  const N = 21;
+  for (let i = 0; i < N; i++) {
+    const deg = DIAL_START + (DIAL_SWEEP * i) / (N - 1);
+    const major = i % 5 === 0;
+    const r1 = DIAL_R - 3;
+    const r2 = DIAL_R - (major ? 13 : 7);
+    const [x1, y1] = dialPoint(deg, r1);
+    const [x2, y2] = dialPoint(deg, r2);
+    const l = document.createElementNS(DIAL_NS, "line");
+    l.setAttribute("x1", x1.toFixed(1));
+    l.setAttribute("y1", y1.toFixed(1));
+    l.setAttribute("x2", x2.toFixed(1));
+    l.setAttribute("y2", y2.toFixed(1));
+    l.setAttribute("stroke", "#fff");
+    l.setAttribute("stroke-opacity", major ? "0.34" : "0.14");
+    l.setAttribute("stroke-width", major ? "1.5" : "1");
+    l.setAttribute("stroke-linecap", "round");
+    ticks.appendChild(l);
+  }
+}
+
+/**
+ * Uygulanan parlaklık (nane yay) + hedef (içi boş elmas) + şu an işaretçisi.
+ * Hedef bilinmiyorsa elmas gizlenir — uydurma değer yazılmaz.
+ */
+function paintDial(applied: number, target: number | null): void {
+  const arc = document.getElementById("dial-arc");
+  const arcTarget = document.getElementById("dial-arc-target");
+  const dot = document.getElementById("dial-dot");
+  const halo = document.getElementById("dial-halo");
+  const dia = document.getElementById("dial-target") as SVGRectElement | null;
+  if (!arc || !dot) return;
+
+  const nowFrac = Math.min(1, Math.max(0, applied / 100));
+  arc.setAttribute("d", dialArcPath(nowFrac, DIAL_ARC_R));
+
+  const [nx, ny] = dialPoint(DIAL_START + DIAL_SWEEP * nowFrac, DIAL_ARC_R);
+  for (const n of [dot, halo]) {
+    if (!n) continue;
+    n.setAttribute("cx", nx.toFixed(1));
+    n.setAttribute("cy", ny.toFixed(1));
+  }
+
+  if (target !== null && Number.isFinite(target)) {
+    const tf = Math.min(1, Math.max(0, target / 100));
+    if (arcTarget) arcTarget.setAttribute("d", dialArcPath(tf, DIAL_ARC_R));
+    if (dia) {
+      const [tx, ty] = dialPoint(DIAL_START + DIAL_SWEEP * tf, DIAL_ARC_R);
+      dia.setAttribute("x", (tx - 4.5).toFixed(1));
+      dia.setAttribute("y", (ty - 4.5).toFixed(1));
+      dia.setAttribute("transform", `rotate(45 ${tx.toFixed(1)} ${ty.toFixed(1)})`);
+      dia.style.display = "";
+    }
+  } else {
+    if (arcTarget) arcTarget.setAttribute("d", "");
+    if (dia) dia.style.display = "none";
+  }
+}
+
 function renderHero(): void {
   const bright = S.lastAppliedBright;
   const target = S.targetPct;
@@ -1536,6 +1393,7 @@ function renderHero(): void {
   if (S.targetPct !== null) heroSettled = true;
   numbered.title = `Şu an ${brightText} · ulaşılmak istenen ${target !== null ? `%${target}` : "-"}`;
 
+  paintDial(bright, target);
   el("hero-sub").textContent = heroSubText(target);
   el("mode-pill").textContent = MODE_LABEL[effMode()];
   el("why-line").textContent = whyText();
@@ -2186,7 +2044,9 @@ function drawChart(stats: StatsSummary | null): void {
     parts.push(
       `<rect x="${cx - barW / 2}" y="${y}" width="${barW}" height="${h}" rx="3" fill="var(--accent)" opacity="${b.samples > 0 ? 0.75 : 0.15}" />`,
     );
-    pts.push(`${cx},${top(b.desiredAvg)}`);
+    // hedef ortalama yoksa (NaN) çizgiyi atla — SVG NaN kabul etmez
+    const dv = Number(b.desiredAvg);
+    if (Number.isFinite(dv)) pts.push(`${cx},${top(dv)}`);
     if (i % 3 === 0) {
       const label = b.hoursAgo === 0 ? "şimdi" : `-${b.hoursAgo} sa`;
       parts.push(
@@ -2194,9 +2054,11 @@ function drawChart(stats: StatsSummary | null): void {
       );
     }
   });
-  parts.push(
-    `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--warning)" stroke-width="2" stroke-dasharray="5 4" />`,
-  );
+  if (pts.length > 1) {
+    parts.push(
+      `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--warning)" stroke-width="2" stroke-dasharray="5 4" />`,
+    );
+  }
   svg.innerHTML = parts.join("");
 }
 
@@ -2353,8 +2215,7 @@ export function renderAll(): void {
   renderLicense();
   renderProfiles();
   renderHistory();
-  syncThemeChips();
-  renderAutoPaletteNote();
+  syncThemeChips();
   renderAppThemes();
   renderAudit();
   renderDiagnostics();
@@ -2387,11 +2248,8 @@ export function syncListEditors(): void {
 }
 
 export function bootWidgets(): void {
-  renderThemePicker();
-  renderAccents();
-  renderDesignThemes();
-  initTemplate();
-  renderTemplates();
+  initDial();
+  renderThemePicker();
   renderAudit();
   // v4.0: ayar araması ilk açılışta hazır (sekme geçişini beklemez).
   wireSettingsSearch();
@@ -2425,8 +2283,7 @@ export function bootWidgets(): void {
     toast.info(v ? "Mola hatırlatıcısı açıldı" : "Mola hatırlatıcısı kapatıldı");
   });
   bindSwitch(btnEl("gate-switch"), S.auditGate, (v) => setGate(v));
-  bindSwitch(btnEl("game-bright"), S.gameBright, (v) => setGameBright(v));
-  bindSwitch(btnEl("auto-palette"), S.autoPalette, (v) => setAutoPalette(v));
+  bindSwitch(btnEl("game-bright"), S.gameBright, (v) => setGameBright(v));
   appSystemSwitch = bindSwitch(btnEl("app-theme-system"), systemThemeOn(), (on) => {
     setSetting(APP_SYSTEM_KEY, on ? "1" : "0");
     // Kapatmak yalnız "biz yönetmeyi bırakırız": Windows teması geri yazılmaz.

@@ -348,7 +348,6 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="stylesheet" href="/src/styles.css" />
-    <link rel="stylesheet" href="/src/templates.css" />
     <link rel="stylesheet" href="/src/toast.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>smart-screen</title>
@@ -416,19 +415,26 @@
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-text">
             <span class="brand-name">smart-screen</span>
-            <span class="brand-sub">ekran konforu</span>
           </span>
         </div>
-        <span class="topbar-spacer"></span>
-        <span id="profile-pill" class="badge info">İş</span>
-        <span id="break-pill" class="badge muted">20-20-20</span>
-        <span id="mode-badge" class="badge">Hazırlanıyor</span>
-        <span id="clock" class="clock">--:--</span>
+        <div class="readouts">
+          <span class="ro"><span class="ro-k">profil</span><span id="profile-pill" class="ro-v">İş</span></span>
+          <span class="ro"><span class="ro-k">mola</span><span id="break-pill" class="ro-v">20-20-20</span></span>
+          <span class="ro"><span class="ro-k">mod</span><span id="mode-badge" class="ro-v">Hazırlanıyor</span></span>
+          <span class="ro"><span class="ro-k">saat</span><span id="clock" class="ro-v mint">--:--</span></span>
+        </div>
         <span id="mast-date" class="mast-date" aria-hidden="true"></span>
+        <nav class="nav" role="tablist" aria-label="Bölümler">
+          <button type="button" class="tab" data-tab="panel" id="tab-panel" role="tab" aria-selected="true" aria-controls="page-panel">Instrument</button>
+          <button type="button" class="tab" data-tab="profiles" id="tab-profiles" role="tab" aria-selected="false" aria-controls="page-profiles">Profiles</button>
+          <button type="button" class="tab" data-tab="history" id="tab-history" role="tab" aria-selected="false" aria-controls="page-history">History</button>
+          <button type="button" class="tab" data-tab="settings" id="tab-settings" role="tab" aria-selected="false" aria-controls="page-settings">Settings</button>
+        </nav>
         <span class="ver">v<span id="app-ver">-</span></span>
       </header>
 
-      <main class="stage">
+      <main class="chassis">
+        <div class="stage">
         <!-- Uyarı bantları: görünürse en tepede durur (tüm sekmelerde) -->
         <div id="risk-band" class="band danger" hidden>
           <svg class="band-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2l6-11z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.5v3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.6" r="0.8" fill="currentColor"/></svg>
@@ -458,60 +464,74 @@
         <!-- ═══════════ HERO — sahnenin yıldızı. Gerçek katmanlı 3B konsol:
              arka ışıma (-80px) · cam plaka (-20px) · içerik (0) · üst yansıma (+10px).
              Fare paralaksı .hero dönüşünü --mx/--my (−1..1) ile sürer; JS'siz 0'dır. ═══════════ -->
+        <!-- ═══════════ HERO — diyopter kadranı. Tek ölçüm aleti:
+             çukur kuyu (pah + alt dudak) · 270° nane yay · hedef elması ·
+             mat çevre (24px) · ortada tabular rakam. Eğri gizli tutulur
+             (panels hâlâ yazar, görsel olarak kullanılmıyor). ═══════════ -->
+        <!-- ═══════════ HERO — diyopter kadranı. Kadran içinde YALNIZ rakam
+             ve hedef yaşar (mat çevre kuralı). Açıklama ve aktivite
+             kadranın altında ayrı şeritte: daireye sığmayan cümleler
+             okunmaz oluyordu. ═══════════ -->
         <div class="hero" id="hero-status" aria-live="polite">
           <div class="hero-glow" aria-hidden="true"></div>
-          <canvas class="hero-webgl" id="hero-webgl" aria-hidden="true"></canvas>
-          <div class="hero-glass" aria-hidden="true"></div>
-          <div class="hero-shine" aria-hidden="true"></div>
+          <canvas class="hero-webgl" id="hero-webgl" aria-hidden="true" hidden></canvas>
 
-          <div class="hero-body">
-            <div class="hero-text">
-              <div class="card-label">Şu anki parlaklık</div>
-              <div class="hero-value">
-                <span class="dot accent" id="dot-bright"></span>
-                <span id="st-bright" class="hero-num">-</span>
-                <span class="badge info" id="mode-pill">-</span>
-              </div>
-              <div class="hero-sub" id="hero-sub">Ulaşılmak istenen - </div>
-              <div class="hero-why">
-                <svg class="hero-why-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.9" fill="currentColor"/></svg>
-                <span id="why-line">ışık ölçümüne göre akıyor</span>
-              </div>
-              <div class="hero-sub-compat" id="sub-bright" hidden>-</div>
+          <svg class="dial" viewBox="0 0 340 340" aria-hidden="true">
+            <g id="dial-rings"></g>
+            <g id="dial-ticks"></g>
+            <path id="dial-arc-target" fill="none" stroke="#C7D2DC" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round" d=""/>
+            <path id="dial-arc" fill="none" stroke="#50E4C5" stroke-width="4" stroke-linecap="round" d=""/>
+            <rect id="dial-target" width="9" height="9" fill="none" stroke="#C7D2DC" stroke-width="1"/>
+            <circle id="dial-halo" r="9" fill="#50E4C5" fill-opacity=".16" cx="170" cy="170"/>
+            <circle id="dial-dot" r="4" fill="#50E4C5" cx="170" cy="170"/>
+          </svg>
+
+          <!-- mat çevre: rakam + hedef, gerisi yok -->
+          <div class="hero-glass">
+            <div class="hero-shine" aria-hidden="true"></div>
+            <div class="hero-readout">
+              <span id="st-bright" class="hero-num">-</span>
+              <span class="hero-target"><span class="hero-target-d" aria-hidden="true"></span><span id="hero-sub">Hedef -</span></span>
             </div>
-            <!-- "Şu an ne oluyor": tek cümle + ölçüm tazeliği. Tam genişlik,
-                 metin ile eğrinin altında; üstteki ölü alanı doldurur. -->
-            <div class="hero-explain" id="hero-explain">
-              <span class="dot" id="dot-fresh" aria-hidden="true"></span>
-              <span id="explain-line" aria-live="polite">-</span>
-              <span class="explain-fresh" id="fresh-line">-</span>
-            </div>
-            <!-- v4.0: "ne yaptım" satırı. Uygulama ekranı değiştirdiğinde
-                 burada tek satır belirir ve 8 sn sonra soluklaşır. Sistem
-                 bildirimi kapalıysa bile kullanıcı ne olduğunu görür. -->
-            <div class="hero-activity" id="hero-activity" aria-live="polite"></div>
-            <div class="hero-curve-side" aria-hidden="true">
-              <!-- Tek eğri: gün boyunca ekran sarılığı. Çapa noktaları backend'in
-                   warmth_auto eğrisinden gelir (gerçek veri, uydurma değil).
-                   Saat etiketleri SVG dışında: geniş pencerede gerilmesin. -->
-              <svg id="hero-curve" viewBox="0 0 264 84" preserveAspectRatio="none" focusable="false" data-now="720" data-warm="0">
-                <line class="hc-axis" x1="0" y1="82" x2="264" y2="82" />
-                <line class="hc-grid" x1="66" y1="6" x2="66" y2="82" />
-                <line class="hc-grid" x1="132" y1="6" x2="132" y2="82" />
-                <line class="hc-grid" x1="198" y1="6" x2="198" y2="82" />
-                <path id="hc-warm-path" class="hc-path hc-warm" d="" />
-                <line id="hc-now-line" class="hc-now-line" x1="130" y1="6" x2="130" y2="82" />
-                <circle id="hc-warm" class="hc-dot hc-warm" r="3" cx="130" cy="50" />
-              </svg>
-              <div class="hc-ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-              <div class="hero-legend">
-                <span class="lg"><span class="lg-dot lg-warm"></span>ekran sarılığı</span>
-              </div>
+            <span class="hero-badge" id="mode-pill">-</span>
+          </div>
+        </div>
+
+        <!-- kadranın altındaki tek satır: ne olduğu + ne zaman ölçüldü -->
+        <div class="hero-strip">
+          <span class="hero-why">
+            <span class="dot accent" id="dot-bright" aria-hidden="true"></span>
+            <span id="why-line">-</span>
+          </span>
+          <span class="hero-explain" id="hero-explain">
+            <span class="dot" id="dot-fresh" aria-hidden="true"></span>
+            <span id="explain-line" aria-live="polite">-</span>
+            <span class="explain-fresh" id="fresh-line">-</span>
+          </span>
+          <span class="hero-activity" id="hero-activity" aria-live="polite"></span>
+        </div>
+
+        <!-- panels hâlâ yazıyor; gizli tutulur -->
+        <div class="hero-compat" hidden>
+          <div class="hero-sub-compat" id="sub-bright" hidden>-</div>
+          <div class="hero-curve-side" aria-hidden="true" hidden>
+            <svg id="hero-curve" viewBox="0 0 264 84" preserveAspectRatio="none" focusable="false" data-now="720" data-warm="0">
+              <line class="hc-axis" x1="0" y1="82" x2="264" y2="82" />
+              <line class="hc-grid" x1="66" y1="6" x2="66" y2="82" />
+              <line class="hc-grid" x1="132" y1="6" x2="132" y2="82" />
+              <line class="hc-grid" x1="198" y1="6" x2="198" y2="82" />
+              <path id="hc-warm-path" class="hc-path hc-warm" d="" />
+              <line id="hc-now-line" class="hc-now-line" x1="130" y1="6" x2="130" y2="82" />
+              <circle id="hc-warm" class="hc-dot hc-warm" r="3" cx="130" cy="50" />
+            </svg>
+            <div class="hc-ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+            <div class="hero-legend">
+              <span class="lg"><span class="lg-dot lg-warm"></span>ekran sarılığı</span>
             </div>
           </div>
         </div>
 
-          <!-- Monitörler: TAM GENİŞLİK. Satırlar zaten geniş; yarım kolonda
+        <!-- Monitörler: TAM GENİŞLİK. Satırlar zaten geniş; yarım kolonda
                kısa kalıp altında büyük boşluk bırakıyordu (v2.4.1). -->
           <div class="panel-box" id="monitor-box">
             <div class="box-title">Monitörler</div>
@@ -919,18 +939,8 @@
             <summary class="settings-group-title">Görünüm</summary>
             <div class="settings-group-body">
 <div class="panel-box" id="appearance-box">
-            <div class="box-title">Görünüm</div>
-            <div class="field">
-              <span class="field-label">Düzen</span>
-              <div class="design-picker template-picker" id="template-picker" role="group" aria-label="Şablon"></div>
-              <div class="hint">Düzen geometriyi, görünüm renkleri değiştirir — ikisi serbestçe birleşir.</div>
-            </div>
-            <div class="field">
-              <span class="field-label">Renkler</span>
-              <div class="design-picker" id="design-picker" role="group" aria-label="Görünüm teması"></div>
-            </div>
-            <!-- v4.0: yoğunluk + ana kart modu. Küçük pencerede rahat boşluklar
-                 taşırıyor; geniş ekranda sıkı gereksiz. Kullanıcı seçsin. -->
+            <div class="box-title">Arayüz</div>
+            <div class="hint">Tek kimlik: optik enstrüman. Şablon ve palet seçici kaldırıldı — renkler anlam taşır.</div>
             <div class="field">
               <span class="field-label">Yoğunluk</span>
               <div class="seg" id="density-seg" role="group" aria-label="Yoğunluk">
@@ -940,21 +950,14 @@
               <div class="hint">Sıkı, küçük pencerede daha çok içerik sığdırır.</div>
             </div>
             <div class="field">
-              <span class="field-label">Ana kart</span>
+              <span class="field-label">Kadran</span>
               <div class="seg" id="hero-seg" role="group" aria-label="Ana kart modu">
                 <button class="seg-item" type="button" data-hero="full" aria-pressed="true">Tam</button>
                 <button class="seg-item" type="button" data-hero="calm" aria-pressed="false">Sade</button>
               </div>
               <div class="hint">Sade: yalnız parlaklık rakamı ve tek cümle — eğri gizlenir.</div>
             </div>
-            <div class="switch-line">
-              <span>Günün rengi — saate göre kendisi seçsin</span>
-              <button id="auto-palette" class="switch" type="button" role="switch" aria-checked="false"><span class="knob"></span></button>
-            </div>
-            <div class="hint" id="auto-palette-note">Kapalıyken renk seçimin sabit kalır. Açıkken sabah aydınlık, akşam sıcak, gece derin palet kullanılır; elle seçtiğin renk 10 dk korunur.</div>
 
-            <!-- v3.3: uygulama temaları — Windows teması ücretsiz, adaptörler Pro.
-                 Varsayılan kapalı: kullanıcı istemeden hiçbir uygulamaya yazılmaz. -->
             <div class="box-title sub">Uygulama temaları</div>
             <div class="switch-line">
               <span>Windows teması</span>
@@ -971,11 +974,6 @@
               <span class="hint">Uygulama temalarını değiştirmek Pro sürümde. Windows teması ücretsiz.</span>
             </div>
             <div class="hint" id="app-theme-note">Chrome, Firefox, Discord, Slack ve JetBrains sistemi takip eder — Windows teması açıkken kendiliğinden uyarlar.</div>
-
-            <div class="field">
-              <span class="field-label">Vurgu rengi</span>
-              <div class="accent-picker" id="accent-picker" role="group" aria-label="Vurgu rengi"></div>
-            </div>
           </div>
             </div>
           </details>
@@ -1096,27 +1094,14 @@
             </div>
           </details>
         </section>
+              </div>
       </main>
 
-      <!-- ═══ Yüzen cam dock — ekranın alt ortası. Sol ray yok. ═══ -->
-      <nav class="dock" role="tablist" aria-label="Bölümler">
-        <button type="button" class="tab active" data-tab="panel" id="tab-panel" role="tab" aria-selected="true" aria-controls="page-panel">
-          <svg class="tab-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          <span class="tab-label">Durum</span>
-        </button>
-        <button type="button" class="tab" data-tab="profiles" id="tab-profiles" role="tab" aria-selected="false" aria-controls="page-profiles">
-          <svg class="tab-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l6 3-6 3-6-3 6-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M2 8.5l6 3 6-3M2 11.5l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-          <span class="tab-label">Profiller</span>
-        </button>
-        <button type="button" class="tab" data-tab="history" id="tab-history" role="tab" aria-selected="false" aria-controls="page-history">
-          <svg class="tab-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          <span class="tab-label">Geçmiş</span>
-        </button>
-        <button type="button" class="tab" data-tab="settings" id="tab-settings" role="tab" aria-selected="false" aria-controls="page-settings">
-          <svg class="tab-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h8M12.5 4.5H14M2 11.5h2.5M7 11.5h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="11" cy="4.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5.5" cy="11.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
-          <span class="tab-label">Ayarlar</span>
-        </button>
-      </nav>
+      <div class="footnote">
+        <span>Frames never saved &middot; processed on this device</span>
+        <span id="viewport-probe"></span>
+        <span>Ctrl+Alt+M &ouml;l&ccedil; &middot; Ctrl+Alt+P duraklat &middot; Ctrl+Alt+L kilit</span>
+      </div>
     </div>
   </body>
 </html>

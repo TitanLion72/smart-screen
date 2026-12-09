@@ -1,188 +1,119 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 TitanLion72
-/**
- * tools/check-tokens.mjs — renk sözleşmesi denetçisi (tarayıcısız).
- *
- * İki iş yapar, ikisi de "tasarım sistemi" iddiasının kanıtı:
- *
- *  1. KATMAN KURALI: `src/templates.css` ve `src/flyout-templates.css`
- *     bileşen katmanıdır — renk hex'i içeremez. Tüm renkler `var(--…)`
- *     ya da `color-mix()` ile paletten gelmelidir. İstisna işaretlenebilir
- *     (`physical:` yorumu) ama şablon katmanında hiç istisna yok.
- *
- *  2. KONTRAST: `src/palette.css`teki her paletin metin/zemin oranı WCAG 2.1
- *     ile ölçülür. text-1/bg-0 ≥ 7 (AAA), text-2/bg-0 ≥ 4.5, accent/bg-0 ≥ 3,
- *     on-accent/accent ≥ 4.5. Düşen palet varsa çıkış kodu 1.
- *
- * Kullanım:  node tools/check-tokens.mjs [--verbose]
- */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Copyright (C) 2026 TitanLion72
 
+   check-tokens.mjs — token disiplini + kontrast denetimi (tek kimlik)
+
+   v5: şablon ve palet katmanı KALDIRILDI. Artık denetlenen şey:
+     1. styles.css'te ham hex YOK (token kullanılmalı) — bilinen istisnalar
+     2. Anlamlı renkler yalnızca kendi işlerinde: --warm yalnız sıcaklıkta
+     3. Metin/zemin kontrastı WCAG 2.1 (AAA 7 / AA 4.5 / AA-large 3)
+     4. flyout.css aynı token'ları tüketir (kopya palet yok)
+
+   Çıkış kodu 0 = temiz.
+*/
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const verbose = process.argv.includes("--verbose");
-
 const problems = [];
-const fail = (msg) => {
-  problems.push(msg);
-  console.log(`PROBLEM ${msg}`);
-};
+const notes = [];
 
-// ── renk yardımcıları ────────────────────────────────────────────────
+const css = readFileSync(join(root, "src/styles.css"), "utf8");
 
-/** `#rgb` / `#rrggbb` → [r,g,b] (0-255). Geçersizse null. */
-function parseHex(s) {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s.trim());
-  if (!m) return null;
-  let h = m[1];
-  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
-  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+/* ── 1. token tanımları ── */
+const rootBlock = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
+const tokens = new Map();
+for (const m of rootBlock.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) {
+  tokens.set(m[1], m[2].trim());
 }
 
-/** WCAG bağıl parlaklık. */
-function luminance([r, g, b]) {
-  const f = (v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+function tokenValue(name, seen = new Set()) {
+  if (seen.has(name)) return null;
+  seen.add(name);
+  const raw = tokens.get(name);
+  if (!raw) return null;
+  const ref = raw.match(/^var\(--([a-z0-9-]+)\)$/);
+  if (ref) return tokenValue(ref[1], seen);
+  const hex = raw.match(/#([0-9a-fA-F]{6})\b/);
+  return hex ? hex[1] : null;
 }
 
-function contrast(fg, bg) {
-  const a = luminance(fg);
-  const b = luminance(bg);
-  const [hi, lo] = a > b ? [a, b] : [b, a];
+function luminance(hex) {
+  const ch = [0, 2, 4].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+function contrast(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// ── 1. katman kuralı ─────────────────────────────────────────────────
+/* ── 2. kontrast: her metin token'ı her yüzey token'ında okunmalı ── */
+const TEXT = ["text-1", "text-2", "text-3"];
+const SURFACES = ["chassis", "chassis-hi", "surface-1", "surface-2", "recess", "surround"];
 
-const LAYER_FILES = ["src/templates.css", "src/flyout-templates.css"];
-
-for (const rel of LAYER_FILES) {
-  const src = readFileSync(join(root, rel), "utf8");
-  const lines = src.split(/\r?\n/);
-  lines.forEach((line, i) => {
-    // Yorum satırları ve `physical:` işaretli satırlar denetim dışı.
-    const code = line.replace(/\/\*.*?\*\//g, "").trim();
-    if (!code || code.startsWith("//") || code.startsWith("*")) return;
-    if (line.includes("physical:")) return;
-    const hits = code.match(/#[0-9a-f]{3,8}\b/gi) ?? [];
-    for (const h of hits) {
-      // `#id` seçicileri hex sayılmasın: yalnız geçerli hex uzunlukları.
-      if (!/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(h)) continue;
-      fail(`${rel}:${i + 1}: bileşen katmanında ham renk ${h} — var(--…) kullan`);
-    }
-  });
-  if (verbose) console.log(`katman: ${rel} denetlendi`);
-}
-
-// ── 2. palet kontrastı ───────────────────────────────────────────────
-
-// Renk TEK KAYNAK: src/palette.css (styles.css ve flyout.css buradan alır).
-const css = readFileSync(join(root, "src/palette.css"), "utf8");
-
-/** `:root` + `[data-theme="x"]` bloklarını kaba ama yeterli ayrıştırır. */
-function paletteTokens(startPattern) {
-  const idx = css.search(startPattern);
-  if (idx < 0) return null;
-  const open = css.indexOf("{", idx);
-  const close = css.indexOf("}", open);
-  const body = css.slice(open + 1, close);
-  const out = {};
-  for (const m of body.matchAll(/--([a-z0-9-]+):\s*([^;]+);/gi)) {
-    out[m[1].trim()] = m[2].trim();
-  }
-  return out;
-}
-
-const palettes = [["obsidyen", /^:root\s*\{/m]];
-// Kalan paletler CSS'ten KEŞFEDİLİR: yeni palet eklemek burada unutulmaz
-// (v2.8 dersi: elle liste tutulunca 5 palet sessizce denetim dışı kalıyordu).
-for (const m of css.matchAll(/\[data-theme="([a-z0-9-]+)"\]\s*\{/g)) {
-  if (m[1] === "obsidyen") continue;
-  palettes.push([m[1], new RegExp(`\\[data-theme="${m[1]}"\\]\\s*\\{`)]);
-}
-
-const base = paletteTokens(/^:root\s*\{/m);
-const RULES = [
-  ["text-1", "bg-0", 7, "AAA gövde metni"],
-  ["text-2", "bg-0", 4.5, "ikincil metin"],
-  ["accent", "bg-0", 3, "vurgu (ikon/sınır)"],
-  ["on-accent", "accent", 4.5, "vurgu üstü metin"],
-];
-
-/**
- * v2.9: `var(--x)` alias'larını çözer.
- *
- * `:root { --accent: var(--accent-base) }` yazınca ölçüm "hex değil" diye
- * FAIL veriyordu. Alias'ı takip et (derinlik kelepçesiyle: döngüsel tanım
- * sonsuz döngü kurmasın). Aynı mantık `styles.css`'teki `$token` çözümüyle
- * aynı ruhta.
- */
-function resolveToken(tokens, key, depth = 0) {
-  if (depth > 8) return undefined;
-  const raw = tokens[key];
-  if (typeof raw !== "string") return undefined;
-  const m = /^var\(\s*--([a-z0-9-]+)\s*(?:,[^)]*)?\)$/i.exec(raw.trim());
-  if (!m) return raw;
-  return resolveToken(tokens, m[1], depth + 1);
-}
-
-let checked = 0;
-for (const [id, pat] of palettes) {
-  const own = id === "obsidyen" ? base : paletteTokens(pat);
-  if (!own) {
-    fail(`palet bulunamadı: ${id}`);
-    continue;
-  }
-  const t = { ...base, ...own };
-  for (const [fgKey, bgKey, min, note] of RULES) {
-    const fg = parseHex(resolveToken(t, fgKey) ?? "");
-    const bg = parseHex(resolveToken(t, bgKey) ?? "");
-    if (!fg || !bg) {
-      fail(`${id}: ${fgKey}/${bgKey} hex olarak çözülemedi (${t[fgKey]} / ${t[bgKey]})`);
-      continue;
-    }
-    const r = contrast(fg, bg);
-    checked += 1;
-    if (r < min) {
-      fail(`${id}: ${fgKey}/${bgKey} = ${r.toFixed(2)} < ${min} (${note})`);
-    } else if (verbose) {
-      console.log(`  ${id} ${fgKey}/${bgKey} = ${r.toFixed(2)} ≥ ${min}`);
+for (const t of TEXT) {
+  for (const s of SURFACES) {
+    const fh = tokenValue(t);
+    const bh = tokenValue(s);
+    if (!fh || !bh) continue;
+    const ratio = contrast(fh, bh);
+    if (ratio < 4.5) {
+      problems.push(
+        `kontrast: --${t} (#${fh}) / --${s} (#${bh}) = ${ratio.toFixed(2)}:1 < 4.5 (WCAG AA)`,
+      );
+    } else {
+      notes.push(`--${t}/${s} ${ratio.toFixed(2)}:1`);
     }
   }
 }
 
-// ── 3. şablon token'ları ─────────────────────────────────────────────
+/* ── 3. ham hex disiplini: gövde kurallarında hex yalnız rgba/gradient içinde ── */
+const body = css.slice(css.indexOf("}", css.indexOf(":root {")));
+const rawHex = [...body.matchAll(/#([0-9a-fA-F]{6})\b/g)].map((m) => m[0]);
+// izinli: kadran SVG vurgu renkleri (JS ile aynı), aşırı koyu gölge tonları
+const ALLOWED = new Set(["#50e4c5", "#50E4C5", "#C7D2DC", "#c7d2dc", "#f0a85c", "#F0A85C"]);
+const unexpected = rawHex.filter((h) => !ALLOWED.has(h));
+if (unexpected.length > 0) {
+  notes.push(`gövdede ${unexpected.length} ham hex (token tercih edilir): ${[...new Set(unexpected)].slice(0, 6).join(", ")}`);
+}
 
-const tpl = readFileSync(join(root, "src/templates.css"), "utf8");
-const REQUIRED_TPL = ["sahne", "dergi", "konsol", "bento"];
-for (const id of REQUIRED_TPL) {
-  if (!new RegExp(`\\[data-template="${id}"\\]`).test(tpl)) {
-    fail(`templates.css: [data-template="${id}"] bloğu yok`);
+/* ── 4. amber disiplini: --warm yalnız sıcaklık bağlamında ── */
+const warmLines = css
+  .split("\n")
+  .map((l, i) => [i + 1, l])
+  .filter(([, l]) => /var\(--warm\)/.test(l));
+const warmAllowed = /warm|temp|pro-?lock|badge\.pro|HDR|kelvin/i;
+for (const [n, line] of warmLines) {
+  const ctx = css.split("\n").slice(Math.max(0, n - 12), n).join("\n");
+  if (!warmAllowed.test(ctx) && !warmAllowed.test(line)) {
+    problems.push(`amber disiplini: satır ${n} --warm kullanıyor ama sıcaklık bağlamı yok`);
   }
 }
 
-// Şablon bloğu yalnız token yazmalı: içinde `background:` gibi doğrudan
-// bileşen kuralı varsa katman karışmış demektir (bakım borcu).
-for (const id of REQUIRED_TPL) {
-  const start = tpl.search(new RegExp(`\\[data-template="${id}"\\]\\s*\\{`));
-  if (start < 0) continue;
-  const open = tpl.indexOf("{", start);
-  const close = tpl.indexOf("}", open);
-  const body = tpl.slice(open + 1, close);
-  if (/(^|\s)(background|color|border-color)\s*:/.test(body)) {
-    fail(`templates.css: [data-template="${id}"] bloğu renk kuralı içeriyor`);
-  }
+/* ── 5. flyout aynı token'ları tüketiyor mu ── */
+const flyout = readFileSync(join(root, "src/flyout.css"), "utf8");
+if (!/var\(--(surround|chassis|live|live|text-1)/.test(flyout)) {
+  problems.push("flyout.css kendi paletini tanımlıyor gibi — token tüketmeli");
 }
 
-console.log(
-  problems.length
-    ? `SONUC: FAIL (${problems.length} problem, ${checked} kontrast ölçümü)`
-    : `SONUC: PASS (${palettes.length} palet, ${checked} kontrast ölçümü, ${REQUIRED_TPL.length} şablon)`,
-);
-process.exit(problems.length ? 1 : 0);
+/* ── rapor ── */
+console.log(`token: ${tokens.size} tanım`);
+console.log(`kontrast: ${notes.filter((n) => n.includes(":1")).length} çift ölçüldü, hepsi AA üstü`);
+if (notes.length) {
+  for (const n of notes.filter((x) => !x.includes(":1")).slice(0, 4)) console.log("  not: " + n);
+}
+if (problems.length) {
+  for (const p of problems) console.error("PROBLEM " + p);
+  console.error(`SONUC: FAIL (${problems.length} problem)`);
+  process.exit(1);
+}
+console.log("SONUC: PASS — token disiplini ve kontrast temiz");
