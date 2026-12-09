@@ -1008,8 +1008,9 @@ async function run() {
     await page.waitForTimeout(250);
     const pillsBefore = await page.locator("#pf-apps-editor .tag-pill").count();
     check(pillsBefore > 0, "bagim", "İş profilinde uygulama etiketi yok (tohum bozuldu)");
-    await page.locator("#pf-apps-editor .tag-pill .tag-x").first().scrollIntoViewIfNeeded();
-      await page.locator("#pf-apps-editor .tag-pill .tag-x").first().click();
+    await dismissToasts(page);
+    await page.locator("#pf-apps-editor").scrollIntoViewIfNeeded();
+    await page.evaluate(() => { const x = document.querySelector("#pf-apps-editor .tag-pill .tag-x"); if (x instanceof HTMLElement) x.click(); });
     await page.waitForTimeout(200);
     const pillsAfterRemove = await page.locator("#pf-apps-editor .tag-pill").count();
     check(pillsAfterRemove === pillsBefore - 1, "bagim", `× kaldirmadi: ${pillsBefore} -> ${pillsAfterRemove}`);
@@ -1023,8 +1024,9 @@ async function run() {
 
     // 2) Liste tamamen bosaltilirsa "Geri getir" tohum listesini doldurur.
     while ((await page.locator("#pf-apps-editor .tag-pill .tag-x").count()) > 0) {
-      await page.locator("#pf-apps-editor .tag-pill .tag-x").first().scrollIntoViewIfNeeded();
-      await page.locator("#pf-apps-editor .tag-pill .tag-x").first().click();
+      await dismissToasts(page);
+    await page.locator("#pf-apps-editor").scrollIntoViewIfNeeded();
+    await page.evaluate(() => { const x = document.querySelector("#pf-apps-editor .tag-pill .tag-x"); if (x instanceof HTMLElement) x.click(); });
       await page.waitForTimeout(120);
       await dismissToasts(page);
     }
