@@ -18,6 +18,9 @@ import {
   batteryPlan,
   boostEligible,
   boostRestoreAllowed,
+  boostRestoreTarget,
+  boostStartAllowed,
+  credibleBrightness,
   extendRespect,
   finalTarget,
   isExternalChange,
@@ -291,7 +294,6 @@ const CLEAN_BOOST = {
   paused: false,
   dayOff: false,
   doNotTouch: false,
-  excluded: false,
 };
 
 test("boostEligible: yalniz opt-in + gercek medya + temiz durumda true", () => {
@@ -300,12 +302,11 @@ test("boostEligible: yalniz opt-in + gercek medya + temiz durumda true", () => {
   assert.equal(boostEligible({ ...CLEAN_BOOST, optedIn: false }), false);
   // Bilinen medya/oyun exe'si degil: tarayici, PDF, keyfi engel listesi ogesi.
   assert.equal(boostEligible({ ...CLEAN_BOOST, frontIsGenuineMedia: false }), false);
-  // Kilit / duraklatma / gun kapali / dokunma / dislama.
+  // Kilit / duraklatma / gun kapali / dokunma.
   assert.equal(boostEligible({ ...CLEAN_BOOST, locked: true }), false);
   assert.equal(boostEligible({ ...CLEAN_BOOST, paused: true }), false);
   assert.equal(boostEligible({ ...CLEAN_BOOST, dayOff: true }), false);
   assert.equal(boostEligible({ ...CLEAN_BOOST, doNotTouch: true }), false);
-  assert.equal(boostEligible({ ...CLEAN_BOOST, excluded: true }), false);
 });
 
 test("isGenuineMediaApp: oynatici + oyun evet, PDF/tarayici hayir", () => {
@@ -338,6 +339,45 @@ test("boostRestoreAllowed: sahiplik + tolerans + kilit/duraklatma kapisi", () =>
   assert.equal(boostRestoreAllowed({ ...base, lastWritten: null }), false);
   assert.equal(boostRestoreAllowed({ ...base, current: Number.NaN }), false);
   assert.equal(boostRestoreAllowed({ ...base, tolerance: 5, current: 95 }), true, "ozel tolerans");
+});
+
+test("credibleBrightness: 0 gercek bir okumadir, maskelenmez; gecersiz null", () => {
+  assert.equal(credibleBrightness(0), 0, "0 'yok' sayilmaz");
+  assert.equal(credibleBrightness(100), 100);
+  assert.equal(credibleBrightness(50.6), 51);
+  assert.equal(credibleBrightness(null), null);
+  assert.equal(credibleBrightness(Number.NaN), null);
+  assert.equal(credibleBrightness(Number.POSITIVE_INFINITY), null);
+  assert.equal(credibleBrightness(140), null, "0-100 disi gecersiz");
+  assert.equal(credibleBrightness(-1), null);
+});
+
+test("boostStartAllowed: 0/bilinmeyen/sonuk baslangici boost etmez", () => {
+  assert.equal(boostStartAllowed(0), false, "ekran kapali / gecersiz 0");
+  assert.equal(boostStartAllowed(null), false);
+  assert.equal(boostStartAllowed(Number.NaN), false);
+  assert.equal(boostStartAllowed(100), false, "zaten hedefte");
+  assert.equal(boostStartAllowed(99), false);
+  assert.equal(boostStartAllowed(1), true);
+  assert.equal(boostStartAllowed(50), true);
+});
+
+test("boostRestoreTarget: 0 yalniz gece penceresinde, onceki deger aynen korunur", () => {
+  // Onceki 0: gunduz 0'a donus yazilmaz (ekran karartma riski).
+  assert.equal(boostRestoreTarget(0, 12, 0), null);
+  assert.equal(boostRestoreTarget(0, 1, 31), null);
+  assert.equal(boostRestoreTarget(0, 2, 0), null);
+  // 00:00-01:30 penceresinde mesru.
+  assert.equal(boostRestoreTarget(0, 0, 0), 0);
+  assert.equal(boostRestoreTarget(0, 1, 30), 0);
+  // Gercek onceki deger aynen doner; yapay taban yok.
+  assert.equal(boostRestoreTarget(5, 12, 0), 5);
+  assert.equal(boostRestoreTarget(23, 12, 0), 23);
+  assert.equal(boostRestoreTarget(100, 12, 0), 100);
+  // Gecersiz girdi yazmaz.
+  assert.equal(boostRestoreTarget(null, 12, 0), null);
+  assert.equal(boostRestoreTarget(Number.NaN, 12, 0), null);
+  assert.equal(boostRestoreTarget(140, 12, 0), null);
 });
 
 

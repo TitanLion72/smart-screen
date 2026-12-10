@@ -25,6 +25,9 @@ import {
   batteryPlan,
   boostEligible,
   boostRestoreAllowed,
+  boostRestoreTarget,
+  boostStartAllowed,
+  credibleBrightness,
   extendRespect,
   finalTarget,
   idleDim,
@@ -335,6 +338,8 @@ export interface AppState {
   boostPrev: number | null;
   /** Boost'ta son yazdığımız değer; readback toleransı bununla ölçülür. */
   lastWrittenBrightness: number | null;
+  /** Boost'un yazıldığı tanınmış medya/oyun exe'si (kendi dondurmamızı ayırt eder). */
+  boostExe: string | null;
   /** Kilit/duraklatma/dondurma yüzünden geri dönüş ertelendi mi? */
   boostRestorePending: boolean;
   /** v2.9: "Günün rengi" — saate göre otomatik palet. */
@@ -483,6 +488,7 @@ export const S: AppState = {
   boostWrote: false,
   boostPrev: null,
   lastWrittenBrightness: null,
+  boostExe: null,
   boostRestorePending: false,
   // v3.1: varsayılan AÇIK. Kullanıcı kapattıysa "0" kalır (ayar korunur).
   autoPalette: getSetting("autoPalette", "1") === "1",
@@ -1318,16 +1324,14 @@ export function setGate(v: boolean): void {
 export function setGameBright(v: boolean): void {
   S.gameBright = v;
   setSetting("gameBright", v ? "1" : "0");
-  if (!v) {
-    S.boostRestorePending = true;
-    void gameBoostOff("anahtar kapandı");
+  if (v) {
+    log("oyun/video sırasında parlaklık %100'e çıkabilir (yalnız tanınmış medya/oyun)", "ok");
+  } else {
+    // Açık niyet: güvenliyse hemen geri al; kilit/duraklatma/başka korunan
+    // uygulama varsa ertele (yazma yok).
+    requestBoostRestore();
+    log("oyun/video parlaklığı kapalı — açık boost güvenli olduğunda geri alınır", "ok");
   }
-  log(
-    v
-      ? "oyun/video sırasında parlaklık %100'e çıkabilir (yalnız tanınmış medya/oyun)"
-      : "oyun/video sırasında parlaklığa dokunulmayacak",
-    "ok",
-  );
   render();
 }
 
@@ -1683,6 +1687,7 @@ export function noteExternalBrightness(value: number): void {
   S.boostWrote = false;
   S.boostPrev = null;
   S.lastWrittenBrightness = null;
+  S.boostExe = null;
   S.boostRestorePending = false;
   render();
 }
@@ -1798,6 +1803,49 @@ const GAME_BOOST_PCT = 100;
 
 /** Geri dönüşün neden ertelendiğini bir kez loglamak için (spam yok). */
 let boostDeferNote = "";
+/** Boost yazım/geri yazımını sıraya sokan bayrak (tick + kullanıcı anahtarı). */
+let boostBusy = false;
+/** Tekrarlanan yazma hatasını 60 sn'de bir logla; toast bir kez. */
+let boostFailAt = 0;
+let boostFailToastShown = false;
+
+function isLockApp(exe: string | null): boolean {
+  return (exe ?? "").toLowerCase() === "lockapp.exe";
+}
+
+function boostOk(): void {
+  boostFailAt = 0;
+  boostFailToastShown = false;
+  boostDeferNote = "";
+}
+
+function boostFail(msg: string, detail: string): void {
+  const now = Date.now();
+  if (now - boostFailAt >= 60_000) {
+    boostFailAt = now;
+    log(msg, "bad");
+  }
+  if (!boostFailToastShown) {
+    boostFailToastShown = true;
+    toastErrOnce("Parlaklık geri yazılamadı", detail);
+  }
+}
+
+function dropBoostOwnership(): void {
+  S.boostWrote = false;
+  S.boostPrev = null;
+  S.lastWrittenBrightness = null;
+  S.boostExe = null;
+  S.boostRestorePending = false;
+  boostDeferNote = "";
+}
+
+function boostDefer(why: string): void {
+  S.boostRestorePending = true;
+  if (boostDeferNote === why) return;
+  boostDeferNote = why;
+  log(`oyun/video geri dönüşü ertelendi (${why})`, "warn");
+}
 
 /**
  * Boost yazımının tek kapısı. `exe` boş ya da tanınmıyorsa
@@ -1807,48 +1855,65 @@ function boostGate(exe: string | null): boolean {
   return boostEligible({
     optedIn: S.gameBright,
     frontIsGenuineMedia: isGenuineMediaApp(exe ?? ""),
-    locked: S.locked || (exe ?? "").toLowerCase() === "lockapp.exe",
+    locked: S.locked || isLockApp(exe),
     paused: isPaused(),
     dayOff: S.pauseKind === "day" && S.pauseUntil !== null && Date.now() < S.pauseUntil,
-    // v5.1/F2: dış müdahale saygı penceresi "dokunma" politikasıdır.
-    // Gerçek DND/Focus Assist kaynağı henüz frontend'te yok (rapor: Task 5/6).
+    // Dış müdahale saygı penceresi "dokunma" politikasıdır. Ayrı bir
+    // DND/Focus Assist sinyali bu sürümde yok; uydurulmuş bir kapı eklenmedi.
     doNotTouch: Date.now() < S.respectUntil,
-    excluded: false,
   });
 }
 
 /** Oyun/video başladı: parlaklığı %100'e al, eski değeri sakla. */
 async function gameBoostOn(tag: string, exe: string | null): Promise<void> {
-  if (S.boostWrote) return;
+  if (S.boostWrote || boostBusy) return;
   if (!boostGate(exe)) return;
-  const current = await invoke<number>("brightness_get").catch(() => null);
-  if (current === null) return; // okuyamadıysak yazmayız
-  // Zaten hedefteyse yazma; geri dönülecek bir fark da yoktur.
-  if (current >= GAME_BOOST_PCT) return;
+  boostBusy = true;
   try {
-    const verified = await invoke<number>("brightness_set", { value: GAME_BOOST_PCT });
-    const applied = Math.round(verified || GAME_BOOST_PCT);
-    S.boostWrote = true;
-    S.boostPrev = current;
-    S.lastWrittenBrightness = applied;
-    S.boostRestorePending = false;
-    S.lastWritten = { value: applied, at: Date.now() };
-    S.lastAppliedBright = applied;
-    boostDeferNote = "";
-    log(`oyun/video: parlaklık %${current} → %${applied} (${tag})`, "ok");
-  } catch (e) {
-    // Yazamadıysak boost "uygulandı" sayılmaz: çıkışta geri yazmayalım.
-    S.boostWrote = false;
-    S.boostPrev = null;
-    S.lastWrittenBrightness = null;
-    log("oyun/video parlaklığı yazılamadı: " + String(e), "warn");
+    const current = await invoke<number>("brightness_get").catch(() => null);
+    // Okuma beklerken kullanıcı kapatmış/kilit gelmiş olabilir: yeniden sor.
+    if (S.boostWrote || !boostGate(exe)) return;
+    // 0/bilinmeyen/sonuk okuma: dokunma ve "önceki değer" diye saklama.
+    if (!boostStartAllowed(current)) {
+      if (credibleBrightness(current) === 0) {
+        log("oyun/video: ekran kapalı (okuma 0) — parlaklığa dokunulmadı", "warn");
+      }
+      return;
+    }
+    const before = credibleBrightness(current) as number;
+    try {
+      const verified = await invoke<number>("brightness_set", { value: GAME_BOOST_PCT });
+      const applied = credibleBrightness(verified);
+      if (applied === null || applied <= 0) {
+        // 0/geçersiz readback: gerçekte yazılmadı say — `|| 100` maskesi yok.
+        boostFail(
+          `oyun/video parlaklığı doğrulanamadı (okunan: ${String(verified)})`,
+          "Parlaklık yazıldı doğrulanamadı; sahiplik kurulmadı.",
+        );
+        return;
+      }
+      S.boostWrote = true;
+      S.boostPrev = before;
+      S.lastWrittenBrightness = applied;
+      S.boostExe = exe ?? null;
+      S.boostRestorePending = false;
+      S.lastWritten = { value: applied, at: Date.now() };
+      S.lastAppliedBright = applied;
+      boostOk();
+      log(`oyun/video: parlaklık %${before} → %${applied} (${tag})`, "ok");
+    } catch (e) {
+      // Yazamadıysak boost "uygulandı" sayılmaz: çıkışta geri yazmayalım.
+      boostFail("oyun/video parlaklığı yazılamadı: " + String(e), String(e));
+    }
+  } finally {
+    boostBusy = false;
   }
 }
 
 /**
  * Oyun/video bitti ya da kullanıcı anahtarı kapattı: saklanan değere dön.
  * Doğrudan yazmaz; kilit/duraklatma/dondurma varsa erteler ve
- * `boostRestorePending` bırakır — sonraki tur `reconcileBoostRestore` dener.
+ * `boostRestorePending` bırakır — sonraki güvenli nokta `reconcileBoostRestore`.
  */
 async function gameBoostOff(reason: string): Promise<void> {
   if (!S.boostWrote) {
@@ -1856,113 +1921,164 @@ async function gameBoostOff(reason: string): Promise<void> {
     return;
   }
   S.boostRestorePending = true;
-  await reconcileBoostRestore(reason);
+  await reconcileBoostRestore(reason, false);
+}
+
+/**
+ * Kullanıcının anahtar kapatması: açık niyet. Koşan tur varsa ona bırakır
+ * (tur kendi güvenli noktasında mutabakat eder), yoksa hemen dener.
+ * Cihaz okuması kilit/duraklatma kapısından SONRA yapılır.
+ */
+function requestBoostRestore(): void {
+  if (!S.boostWrote) {
+    S.boostRestorePending = false;
+    return;
+  }
+  S.boostRestorePending = true;
+  if (tickInFlight) return;
+  void reconcileBoostRestore("anahtar kapandı", true);
 }
 
 /**
  * Ertelenmiş boost geri dönüşünü güvenli biçimde dener.
  *
- * Kurallar:
- * - Yalnız bizim yazdığımız boost geri alınır (`boostWrote`).
- * - Kilit/duraklatma/dondurulmuş uygulama/saygı penceresi → ertele.
- * - Readback `lastWrittenBrightness` toleransı dışındaysa kullanıcı ya da
- *   donanım değiştirmiştir; sahipliği bırak, yazma.
- * - Okuma hatası/ekran kapalı: kurtarma verisi KORUNUR, sonraki tur dener.
- * - Yazma hatası: `bad` log + tek bilgi; veri yine korunur.
+ * - Ucuz kapılar (kilit/duraklatma/OS kilidi/korunan uygulama) cihaz
+ *   okumasından ÖNCE; okuma beklerken durum değişirse yazmadan önce tekrar.
+ * - `explicit` yalnız kullanıcı anahtar kapatmasıdır: kendi yazdığımız
+ *   medya dondurması geri yazımı sonsuza kadar engellemez, ama başka bir
+ *   korunan uygulama / OS kilidi / duraklatma yine de erteler.
+ * - Readback toleransı dışıysa kullanıcı/donanım değiştirdi: sahipliği bırak.
+ * - 0 hedefi yalnız 00:00–01:30'da yazılır; önceki değer aynen korunur.
+ * - Okuma/yazma hatasında kurtarma verisi korunur; log/toast throttle'lı.
  */
-async function reconcileBoostRestore(reason: string): Promise<void> {
+async function reconcileBoostRestore(reason: string, explicit: boolean): Promise<void> {
   if (!S.boostWrote) {
     S.boostRestorePending = false;
+    return;
+  }
+  if (boostBusy) {
+    S.boostRestorePending = true;
+    return;
+  }
+  const ownFreeze =
+    S.boostExe !== null &&
+    (S.freezeReason ?? "").toLowerCase().includes(S.boostExe.toLowerCase());
+  const freezeBlocks = S.freezeReason !== null && !(explicit && ownFreeze);
+  const pausedNow = isPaused();
+  const osLockedNow = isLockApp(S.lastForegroundExe);
+  if (S.locked || osLockedNow || pausedNow || freezeBlocks) {
+    boostDefer(
+      pausedNow
+        ? "duraklatma"
+        : S.locked
+          ? "kilit"
+          : osLockedNow
+            ? "ekran kilidi"
+            : ownFreeze
+              ? "kendi medya dondurmamız (açık niyet bekleniyor)"
+              : "dondurulmuş uygulama",
+    );
     return;
   }
   const prev = S.boostPrev;
   const last = S.lastWrittenBrightness;
   if (prev === null || last === null) {
-    // Geri dönüş verisi yok: yazma iddiasında bulunma.
-    S.boostWrote = false;
-    S.boostRestorePending = false;
-    boostDeferNote = "";
     log("oyun/video geri dönüşü için kayıt yok — dokunulmadı", "warn");
+    dropBoostOwnership();
     return;
   }
-  const current = await invoke<number>("brightness_get").catch(() => null);
-  if (current === null) {
-    // Geçici okuma hatası: kurtarma verisini kaybetme (v5.1/F2).
-    S.boostRestorePending = true;
-    log("oyun/video geri dönüşü ertelendi: parlaklık okunamadı", "bad");
-    toastErrOnce("Parlaklık geri yazılamadı", "Okuma başarısız; kurtarma verisi korundu.");
-    return;
-  }
-  // 0 = ekran kapalı (ya da geçici 0 okuma): yazma, veriyi koru.
-  if (current === 0) {
-    S.boostRestorePending = true;
-    return;
-  }
-  const osLocked = (S.lastForegroundExe ?? "").toLowerCase() === "lockapp.exe";
-  const protectedApp = S.freezeReason !== null;
-  const locked = S.locked || osLocked || protectedApp;
-  const paused = isPaused();
-  const allowed = boostRestoreAllowed({
-    wrote: S.boostWrote,
-    lastWritten: last,
-    current,
-    locked,
-    paused,
-  });
-  if (!allowed) {
-    if (locked || paused) {
-      S.boostRestorePending = true;
-      const why = paused
-        ? "duraklatma"
-        : osLocked
-          ? "ekran kilidi"
-          : protectedApp
-            ? "dondurulmuş uygulama"
-            : "kilit";
-      if (boostDeferNote !== why) {
-        boostDeferNote = why;
-        log(`oyun/video geri dönüşü ertelendi (${why})`, "warn");
-      }
-      return;
-    }
-    // Readback bizim yazımız değil: kullanıcı/donanım değiştirdi, karışma.
-    S.boostWrote = false;
-    S.boostPrev = null;
-    S.lastWrittenBrightness = null;
-    S.boostRestorePending = false;
-    boostDeferNote = "";
+  const now = new Date();
+  const target = boostRestoreTarget(prev, now.getHours(), now.getMinutes());
+  if (target === null) {
     log(
-      `oyun/video geri dönüşü iptal: okunan %${current}, bizim yazdığımız %${last} değil`,
+      `oyun/video geri dönüşü iptal: önceki %${prev} bu saatte güvenli değil`,
       "warn",
     );
+    dropBoostOwnership();
     return;
   }
-  // Mevcut yazmama penceresi geri yazımla da delinemez.
-  if (Date.now() < S.respectUntil) {
-    S.boostRestorePending = true;
-    if (boostDeferNote !== "saygı penceresi") {
-      boostDeferNote = "saygı penceresi";
-      log("oyun/video geri dönüşü ertelendi (dış müdahale saygı penceresi)", "warn");
-    }
-    return;
-  }
+  boostBusy = true;
   try {
-    const target = Math.max(0, Math.min(100, Math.round(prev)));
-    const verified = await invoke<number>("brightness_set", { value: target });
-    const applied = Math.round(verified || target);
-    S.lastWritten = { value: applied, at: Date.now() };
-    S.lastAppliedBright = applied;
-    S.boostWrote = false;
-    S.boostPrev = null;
-    S.lastWrittenBrightness = null;
-    S.boostRestorePending = false;
-    boostDeferNote = "";
-    log(`oyun/video bitti: parlaklık %${current} → %${applied} (${reason})`, "ok");
-  } catch (e) {
-    // Başarısız yazım: kurtarma verisi korunur, sonraki tur yeniden dener.
-    S.boostRestorePending = true;
-    log("parlaklık geri yazılamadı: " + String(e), "bad");
-    toastErrOnce("Parlaklık geri yazılamadı", String(e));
+    const current = await invoke<number>("brightness_get").catch(() => null);
+    // Okuma beklerken kullanıcı el attı ya da yeni boost kuruldu: karışma.
+    if (!S.boostWrote || S.boostPrev !== prev || S.lastWrittenBrightness !== last) return;
+    const pausedAfter = isPaused();
+    const osLockedAfter = isLockApp(S.lastForegroundExe);
+    const ownFreezeAfter =
+      S.boostExe !== null &&
+      (S.freezeReason ?? "").toLowerCase().includes(S.boostExe.toLowerCase());
+    const freezeBlocksAfter = S.freezeReason !== null && !(explicit && ownFreezeAfter);
+    if (S.locked || osLockedAfter || pausedAfter || freezeBlocksAfter) {
+      boostDefer(
+        pausedAfter
+          ? "duraklatma"
+          : S.locked
+            ? "kilit"
+            : osLockedAfter
+              ? "ekran kilidi"
+              : ownFreezeAfter
+                ? "kendi medya dondurmamız (açık niyet bekleniyor)"
+                : "dondurulmuş uygulama",
+      );
+      return;
+    }
+    if (Date.now() < S.respectUntil) {
+      boostDefer("dış müdahale saygı penceresi");
+      return;
+    }
+    if (current === null) {
+      // Geçici okuma hatası: kurtarma verisini kaybetme.
+      S.boostRestorePending = true;
+      boostFail(
+        "oyun/video geri dönüşü ertelendi: parlaklık okunamadı",
+        "Okuma başarısız; kurtarma verisi korundu.",
+      );
+      return;
+    }
+    if (current === 0) {
+      // Ekran kapalı (ya da geçici 0): yazma, veriyi koru.
+      boostDefer("ekran kapalı (okuma 0)");
+      return;
+    }
+    if (
+      !boostRestoreAllowed({
+        wrote: true,
+        lastWritten: last,
+        current,
+        locked: false,
+        paused: false,
+      })
+    ) {
+      log(
+        `oyun/video geri dönüşü iptal: okunan %${current}, bizim yazdığımız %${last} değil`,
+        "warn",
+      );
+      dropBoostOwnership();
+      return;
+    }
+    try {
+      const verified = await invoke<number>("brightness_set", { value: target });
+      const applied = credibleBrightness(verified);
+      if (applied === null || (target > 0 && applied === 0)) {
+        S.boostRestorePending = true;
+        boostFail(
+          `parlaklık geri yazılamadı (okunan: ${String(verified)})`,
+          "Geri yazım doğrulanamadı; kurtarma verisi korundu.",
+        );
+        return;
+      }
+      S.lastWritten = { value: applied, at: Date.now() };
+      S.lastAppliedBright = applied;
+      dropBoostOwnership();
+      boostOk();
+      log(`oyun/video bitti: parlaklık %${current} → %${applied} (${reason})`, "ok");
+    } catch (e) {
+      // Başarısız yazım: kurtarma verisi korunur, sonraki tur yeniden dener.
+      S.boostRestorePending = true;
+      boostFail("parlaklık geri yazılamadı: " + String(e), String(e));
+    }
+  } finally {
+    boostBusy = false;
   }
 }
 
@@ -2035,9 +2151,18 @@ async function runTick(reason: TickReason): Promise<void> {
     }
   }
   if (S.locked || (S.mode === "fixed" && !bound)) {
-    // v5.1/F2: profilin otomatik kilidi bu satırda yeni açılmış olabilir;
-    // boost açık kalmasın — yazmadan ertele, kilit açılınca mutabakat.
-    if (S.locked && !explicitMeasure) await gameBoostOff("kilit");
+    // v5.1/F2: kilitli/sabit erken dönüşü sahipsiz %100 bırakmasın.
+    // Donanım/ön plan güvenlik kapıları önce: kilitliyken yazma yok; sabit
+    // kipte hâlâ korunan medya öndeyse ertele, medya bitince mutabakat et.
+    if (S.locked) {
+      if (!explicitMeasure) await gameBoostOff("kilit");
+    } else if (!explicitMeasure && S.boostWrote) {
+      if (isGenuineMediaApp(exe ?? "")) {
+        S.boostRestorePending = true;
+      } else {
+        await gameBoostOff("sabit kip");
+      }
+    }
     resetPending();
     await diskLog(`kilitli/sabit ${reason}`, 0, S.lastAppliedBright, S.appliedKey ?? "-");
     log("kilitli ya da sabit kipte — ayar yapılmadı", "warn");
@@ -2493,6 +2618,11 @@ async function runTick(reason: TickReason): Promise<void> {
     S.desiredBase = desired;
     S.targetPct = target;
     S.lastMeasureAt = Date.now();
+    // Anahtar kapatma tur sürerken geldiyse burada yakala (açık niyet):
+    // kendi medya dondurmamız geri yazımı engellemez, diğer kapılar erteler.
+    if (!S.gameBright && S.boostRestorePending && S.boostWrote) {
+      await reconcileBoostRestore("anahtar kapandı", true);
+    }
     await refresh(appliedNow);
   } catch (e) {
     log("hata: " + String(e), "bad");

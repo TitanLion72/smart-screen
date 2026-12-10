@@ -427,7 +427,6 @@ export interface BoostInput {
   paused: boolean;
   dayOff: boolean;
   doNotTouch: boolean;
-  excluded: boolean;
 }
 
 export function boostEligible(i: BoostInput): boolean {
@@ -437,8 +436,7 @@ export function boostEligible(i: BoostInput): boolean {
     !i.locked &&
     !i.paused &&
     !i.dayOff &&
-    !i.doNotTouch &&
-    !i.excluded
+    !i.doNotTouch
   );
 }
 
@@ -464,6 +462,57 @@ export function boostRestoreAllowed(p: {
   if (!Number.isFinite(p.current)) return false;
   const tolerance = p.tolerance ?? WRITE_TOLERANCE;
   return Math.abs(p.current - p.lastWritten) <= tolerance;
+}
+
+/**
+ * Okunan/yazılan parlaklığı güvenilir bir sayıya çevirir.
+ *
+ * 0 **geçerli** bir okumadır (ekran kapalı olabilir); `verified || 100`
+ * kalıbı 0'ı gizleyip sahte sahiplik üretmemeli. Geçersiz/aralık dışı
+ * girdide `null` döner — çağıran yazmaz, sahiplik iddia etmez.
+ */
+export function credibleBrightness(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  const v = Math.round(value);
+  if (v < 0 || v > 100) return null;
+  return v;
+}
+
+/**
+ * Bu okumadan yola çıkıp boost yazılır mı?
+ *
+ * 0 = ekran kapalı (ya da geçici geçersiz okuma): dokunma. 100'e yakın
+ * değer zaten hedefte: yazma, geri dönülecek fark da yok. Bozuk girdi
+ * false. Böylece boost hiçbir zaman 0'ı "önceki değer" diye saklamaz.
+ */
+export function boostStartAllowed(current: number | null): boolean {
+  const v = credibleBrightness(current);
+  return v !== null && v > 0 && v < 99;
+}
+
+/**
+ * Boost geri dönüşünün yazacağı hedef; `null` = yazma.
+ *
+ * Kurallar:
+ * - Önceki değer **aynen** döner; yapay bir taban (20 vb.) yükseltilmez.
+ * - 0 yalnız gece penceresinde (00:00–01:30) meşrudur; dışında 0'a dönüş
+ *   ekranı karartır, bu yüzden yazılmaz.
+ * - Geçersiz/aralık dışı girdi `null`.
+ */
+export function boostRestoreTarget(
+  prev: number | null,
+  hour: number,
+  minute: number,
+): number | null {
+  const v = credibleBrightness(prev);
+  if (v === null) return null;
+  if (v === 0) {
+    const h = Number.isFinite(hour) ? hour : -1;
+    const m = Number.isFinite(minute) ? minute : -1;
+    const nightWindow = h === 0 || (h === 1 && m >= 0 && m <= 30);
+    if (!nightWindow) return null;
+  }
+  return v;
 }
 
 /**
