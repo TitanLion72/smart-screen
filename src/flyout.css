@@ -1,20 +1,56 @@
-/* ════════════════════════════════════════════════════════════════════
-   smart-screen — tray flyout (src/flyout.css) · 340×420, scroll yok
-   ════════════════════════════════════════════════════════════════════
-   RENK: `palette.css` (ana pencereyle AYNI 7 palet, tek kaynak).
-   ŞABLON: `flyout-templates.css` (4 düzen; `data-template` <html>'de).
-   Bu dosya yalnız ortak iskelet + malzeme + geometri taşır.
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Copyright (C) 2026 TitanLion72
 
-   Değişken adları src/styles.css SÖZLEŞMESİYLE aynıdır (--bg-0/--bg-1,
-   --surface-1..3, --input, --border-*, --text-1..4, --accent*,
-   --success/--warning/--danger (+soft), --r-*, --shadow-1, --inner-top,
-   --ease-out, --dur-1/2, --font-sans/--font-mono, --sp-1..6, --track).
-   Renk dışı değerler burada tanımlanır.
-   ════════════════════════════════════════════════════════════════════ */
+   smart-screen — bağımsız tray flyout, 340×420
+   Seaglass optik enstrüman: pad16 / gap12, çukur okuma, sakin grafit şasi,
+   canlı mint + nötr hedef. Tema, şablon veya aksan seçimi yok.
+
+   Bu pencere ana styles.css'i yüklemez; token'lar burada kendi kendine yeter. */
 
 :root {
-  /* v5: flyout ayrı palet TANIMLAMAZ — ana pencereyle aynı token'lar.
-     (styles.css :root'u iki pencere için tek kaynaktır.) */
+  /* zemin / yüzey */
+  --surround: #101519;
+  --chassis: #171f24;
+  --chassis-hi: #1b252a;
+  --recess: #0b1013;
+  --surface-1: #1a2329;
+  --surface-2: #1e282e;
+  --surface-3: #232e35;
+
+  /* hairline */
+  --hair: #2b353d;
+  --hair-soft: rgba(255, 255, 255, 0.045);
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-standard: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.12);
+
+  /* metin — işlevsel yazılar koyu zeminde AA kontrastı */
+  --text-1: #e5edf0;
+  --text-2: #a8b5be;
+  --text-3: #8d9ca5;
+  --on-accent: #06231d;
+
+  /* anlamlı renkler */
+  --live: #50e4c5;
+  --live-soft: rgba(80, 228, 197, 0.12);
+  --live-ring: rgba(80, 228, 197, 0.35);
+  --live-hover: #79eed6;
+  --live-active: #3ec9ad;
+  --ref: #c7d2dc;
+  --warning: #e8b165;
+  --warning-soft: rgba(232, 177, 101, 0.12);
+  --danger: #ef7f72;
+  --danger-soft: rgba(239, 127, 114, 0.12);
+
+  /* ana pencereyle uyum için kısa alias'lar; ayar değildir */
+  --accent: var(--live);
+  --accent-hover: var(--live-hover);
+  --accent-active: var(--live-active);
+  --accent-soft: var(--live-soft);
+  --accent-ring: var(--live-ring);
+  --success: #7fc9a8;
+  --success-soft: rgba(127, 201, 168, 0.12);
+  --track: var(--recess);
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
@@ -24,49 +60,22 @@
   --dur-2: 180ms;
   --font-sans: "Geist", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --font-num: var(--font-mono);
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
   --sp-5: 24px;
   --sp-6: 32px;
-
-  /* renk: styles.css token'larıyla aynı varsayılanlar (tek kimlik) */
-  --bg-0: #101519;
-  --bg-1: #171f24;
-  --bg-2: #0b1013;
-  --surface-1: #1a2329;
-  --surface-2: #1e282e;
-  --surface-3: #232e35;
-  --input: #0d1317;
-  --border-subtle: rgba(255, 255, 255, 0.05);
-  --border-standard: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.12);
-  --text-1: #e5edf0;
-  --text-2: #a8b5be;
-  --text-3: #8d9ca5;
-  --text-4: #6b777e;
-  --accent: #50e4c5;
-  --accent-hover: #79eed6;
-  --accent-active: #3ec9ad;
-  --accent-soft: rgba(80, 228, 197, 0.12);
-  --accent-ring: rgba(80, 228, 197, 0.35);
-  --on-accent: #06231d;
-  --success: #7fc9a8;
-  --success-soft: rgba(127, 201, 168, 0.12);
-  --warning: #e8b165;
-  --warning-soft: rgba(232, 177, 101, 0.12);
-  --danger: #ef7f72;
-  --danger-soft: rgba(239, 127, 114, 0.12);
-  --track: #0b1013;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
   --inner-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.5;
   letter-spacing: -0.01em;
   color: var(--text-2);
-  background-color: var(--bg-0);
+  background-color: var(--chassis);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -82,52 +91,71 @@
 
 html,
 body {
+  width: 100%;
   height: 100%;
   margin: 0;
-  overflow: hidden; /* flyout: içerik TAŞMAZ, scroll yok */
+  overflow: hidden;
 }
 
 body {
-  /* v2.7: mavi sabit ışıma kaldırıldı — paletin vurgusundan türetilir.
-     Şablon katmanı gerekirse bunu kapatır (bento/konsol: düz zemin). */
-  background:
-    radial-gradient(
-      420px 180px at 20% -60px,
-      color-mix(in srgb, var(--accent) 16%, transparent),
-      transparent 70%
-    ),
-    var(--bg-0);
+  background: var(--chassis);
   user-select: none;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-ring);
+  outline: 2px solid var(--live);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 
 .spacer {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 4px;
 }
 
-/* ═══════════════ Kök düzen: 8px tabanlı aralık ═══════════════ */
+/* ── Kök: sabit 340×420, pad16/gap12; normalde taşma yok,
+      koşullu hata/HDR + zoom'da içerik scroll/fokusla erişilebilir. ── */
 
 .fx {
+  width: 100%;
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--fx-gap);
-  padding: var(--fx-pad);
+  gap: 12px;
+  padding: 16px;
+  background: linear-gradient(180deg, var(--chassis) 0%, var(--chassis-hi) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 4px;
 }
 
-/* ── 1. Başlık şeridi ── */
+/* ── 1. Kompakt sürükleme başlığı + ayrı kapat ── */
 
 .fx-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 28px;
+  min-height: 36px;
+}
+
+.fx-drag {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 32px;
+  padding-right: var(--sp-1);
+  cursor: grab;
+}
+
+.fx-drag:active {
+  cursor: grabbing;
 }
 
 .fx-brand {
@@ -140,31 +168,30 @@ body {
 .dot {
   width: 8px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--text-3);
   flex: none;
 }
 
 .dot.accent {
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--accent-ring);
+  background: var(--live);
+  box-shadow: 0 0 8px var(--live-ring);
 }
 
 .fx-title {
-  font-family: var(--fx-title-font);
-  font-size: var(--fx-title-size);
-  font-weight: var(--fx-title-weight);
-  letter-spacing: var(--fx-title-track);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text-1);
   white-space: nowrap;
 }
 
 .badge {
-  height: 22px;
-  line-height: 22px;
-  padding: 0 10px;
+  min-height: 22px;
+  line-height: 18px;
+  padding: 1px 9px;
   border-radius: var(--r-pill);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   background: var(--success-soft);
@@ -172,13 +199,13 @@ body {
 }
 
 .badge.info {
-  background: var(--accent-soft);
-  color: var(--accent-hover);
+  background: var(--live-soft);
+  color: var(--live-hover);
 }
 
 .fx-close {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   flex: none;
   padding: 0;
   display: inline-flex;
@@ -189,13 +216,14 @@ body {
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out),
+  transition:
+    background-color var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out);
 }
 
 .fx-close svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
 }
 
 .fx-close:hover {
@@ -203,53 +231,65 @@ body {
   color: var(--text-1);
 }
 
-/* ── 2. Parlaklık bloğu ── */
+/* ── 2. Çukur, canlı parlaklık kartı ── */
 
 .fx-bright-card {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  background: var(--fx-card-bg);
-  border: var(--fx-card-border);
-  border-radius: var(--fx-card-r);
-  box-shadow: var(--fx-card-shadow);
+  padding: var(--sp-3);
+  background-color: var(--recess);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 42%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.035),
+    inset 0 1px 0 rgba(255, 255, 255, 0.025);
 }
 
 .fx-bright-label {
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.16em;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--text-4);
+  color: var(--text-3);
+  white-space: normal;
 }
 
 .fx-bright {
-  font-family: var(--fx-num-font);
-  font-size: var(--fx-num-size);
-  font-weight: var(--fx-num-weight);
+  font-family: var(--font-num);
+  font-size: clamp(32px, 10vw, 42px);
+  font-weight: 600;
   line-height: 1.05;
-  letter-spacing: var(--fx-num-track);
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  color: var(--text-1);
+  font-feature-settings: "tnum" 1;
+  color: var(--live);
+  white-space: nowrap;
 }
 
 .fx-bright-sub {
+  min-height: 15px;
   font-size: 12px;
-  color: var(--text-3);
+  line-height: 1.3;
+  color: var(--ref);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .fx-slider-row {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  min-width: 0;
+  height: 36px;
 }
 
+/* Yeniden kullanılabilir adım düğmesi; tam hitbox. */
 .fx-step {
   width: 36px;
   height: 36px;
@@ -257,22 +297,21 @@ body {
   padding: 0;
   border: 1px solid var(--border-standard);
   border-radius: var(--r-sm);
-  background: var(--fx-step-bg);
-  color: var(--text-2);
-  font-size: 16px;
+  background: var(--hair-soft);
+  color: var(--text-1);
+  font-size: 18px;
   font-weight: 600;
   font-family: inherit;
   line-height: 1;
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out),
+  transition:
+    background-color var(--dur-1) var(--ease-out),
     border-color var(--dur-1) var(--ease-out),
     transform var(--dur-1) var(--ease-out);
 }
 
-/* Adım düğmesi kendi zemini olmayan şablonlarda (dergi/konsol) hover
-   yalnız çerçeveyle belli olur — arka plan verilmez. */
 .fx-step:hover {
-  background: color-mix(in srgb, var(--fx-step-bg) 60%, var(--surface-3));
+  background: var(--surface-2);
   border-color: var(--border-strong);
 }
 
@@ -280,17 +319,24 @@ body {
   transform: scale(0.97);
 }
 
+/* Range görsel track'i küçük olsa da pointer hedefi 32px kalır. */
 input[type="range"] {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
-  height: 4px;
+  height: 32px;
   margin: 0;
+  padding: 0;
   appearance: none;
   -webkit-appearance: none;
-  background: var(--track);
-  border-radius: var(--r-pill);
-  outline: none;
+  background: transparent;
   cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--recess);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.55);
 }
 
 input[type="range"]::-webkit-slider-thumb {
@@ -298,43 +344,57 @@ input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   width: 14px;
   height: 14px;
+  margin-top: -5px;
   border-radius: var(--r-pill);
-  background: var(--accent);
-  border: 2px solid var(--bg-0);
+  background: var(--live);
+  border: 2px solid var(--chassis);
   cursor: pointer;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--recess);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.55);
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--bg-0);
+  width: 10px;
+  height: 10px;
   border-radius: var(--r-pill);
-  background: var(--accent);
+  background: var(--live);
+  border: 2px solid var(--chassis);
   cursor: pointer;
 }
 
-/* ── 3. Hızlı eylemler (2×2) ── */
+/* ── 3. Hızlı eylemler: 2×2, ~38px ── */
 
 .fx-actions {
   flex: none;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sp-2);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
 }
 
 .fx-actions button {
-  height: var(--fx-btn-h);
-  padding: 0 var(--sp-2);
+  min-width: 0;
+  min-height: 38px;
+  height: auto;
+  padding: 5px var(--sp-2);
   border: 1px solid transparent;
-  border-radius: var(--fx-btn-r);
-  font-size: 12.5px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1.15;
   font-family: inherit;
   cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: transform var(--dur-1) var(--ease-out),
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
+  transition:
+    transform var(--dur-1) var(--ease-out),
     background-color var(--dur-1) var(--ease-out),
     border-color var(--dur-1) var(--ease-out);
 }
@@ -344,16 +404,16 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .btn-primary {
-  background: var(--accent);
+  background: var(--live);
   color: var(--on-accent);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
+  background: var(--live-hover);
 }
 
 .btn-primary:active {
-  background: var(--accent-active);
+  background: var(--live-active);
 }
 
 .btn-toggle {
@@ -368,69 +428,88 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .btn-toggle.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-ring);
-  color: var(--accent-hover);
+  background: var(--live-soft);
+  border-color: var(--live-ring);
+  color: var(--live-hover);
 }
 
-/* ── Hata satırı ── */
+/* ── Koşullu hata: satır kırpılmaz; kök kaydırılabilir. ── */
 
 .fx-error {
   flex: none;
-  min-height: 16px;
-  font-size: 11.5px;
+  padding: var(--sp-2) 10px;
+  border: 1px solid var(--danger-soft);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
   color: var(--danger);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
 }
 
-/* ── 4. Alt satır ── */
+/* ── Alt satır + gerçek sürüm; HDR koşullu satırı sıkıştırmaz. ── */
 
 .fx-foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 20px;
+  min-height: 32px;
+  margin-top: auto;
 }
 
 .fx-hdr {
+  flex: 1 1 100%;
+  padding: var(--sp-2) 10px;
+  border: 1px solid var(--warning-soft);
+  border-radius: var(--r-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--warning);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+
+.fx-version {
+  max-width: 45%;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fx-version:empty {
+  display: none;
 }
 
 .linklike {
-  all: unset;
-  color: var(--accent-hover);
-  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  min-width: 32px;
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--live-hover);
+  font-family: inherit;
   font-size: 12px;
-  border-radius: 6px;
+  cursor: pointer;
   white-space: nowrap;
 }
 
 .linklike:hover {
   text-decoration: underline;
-}
-
-.linklike:focus-visible {
-  outline: 2px solid var(--accent-ring);
-  outline-offset: 2px;
-}
-
-/* ── 5. Sürüm ── */
-
-.fx-version {
-  margin-top: auto;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.02em;
-  color: var(--text-4);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ═══════════════ Erişilebilirlik ═══════════════ */
@@ -453,19 +532,26 @@ input[type="range"]::-moz-range-thumb {
     color: CanvasText;
   }
 
-  .fx-bright-card {
+  .fx-bright-card,
+  .fx-error,
+  .fx-hdr {
     background: Canvas;
     border-color: CanvasText;
     box-shadow: none;
   }
 
+  .fx-bright,
   .badge,
   .btn-toggle,
   .fx-step,
   .fx-close {
-    background: ButtonFace;
     color: ButtonText;
+    background: ButtonFace;
     border-color: ButtonText;
+  }
+
+  .fx-bright {
+    color: CanvasText;
   }
 
   .btn-primary {
@@ -474,8 +560,10 @@ input[type="range"]::-moz-range-thumb {
     border-color: HighlightText;
   }
 
-  input[type="range"],
-  input[type="range"]::-webkit-slider-thumb {
+  input[type="range"]::-webkit-slider-runnable-track,
+  input[type="range"]::-webkit-slider-thumb,
+  input[type="range"]::-moz-range-track,
+  input[type="range"]::-moz-range-thumb {
     background: ButtonFace;
     border-color: ButtonText;
     forced-color-adjust: none;
@@ -484,7 +572,5 @@ input[type="range"]::-moz-range-thumb {
   .fx-error,
   .fx-hdr {
     color: CanvasText;
-    border: 1px dashed CanvasText;
-    padding: 0 4px;
   }
 }

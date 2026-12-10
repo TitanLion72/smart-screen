@@ -3,23 +3,19 @@
 /* ════════════════════════════════════════════════════════════════════
    smart-screen — tray flyout kablosu (src/flyout.ts)
    ════════════════════════════════════════════════════════════════════
-   BACKEND SÖZLEŞMESİ (backend ajanı bu komut/olayları sağlar):
-   - invoke("brightness_get") -> number (0-100)
-   - invoke("brightness_set", { value: number })
-   - invoke("hdr_status") -> boolean (kendi cihazın HDR'ı; başarısızsa
-     #fx-hdr kalıcı gizli, hata gösterilmez)
-   - getVersion() -> string (opsiyonel; yoksa sabit "v3.1.0")
+   BACKEND SÖZLEŞMESİ:
+   - invoke("brightness_get") -> number | null (0-100; bilinmeyen sayılmaz)
+   - invoke("brightness_set", { value: number })  value 0-100, Math.round
+   - invoke("hdr_status") -> boolean (başarısızsa #fx-hdr gizli)
+   - getVersion() -> string (gerçek sürüm; başarısızsa/boşsa boş)
    - invoke("flyout_hide") -> pencereyi backend gizler (UI kendini gizlemez)
    - emit("ss:action", { action })  action ∈ measure | pause-1h |
-     day-off | lock | open-main
-   - listen("ss:state") -> { brightness, theme, mode, pausedUntil,
-     licensed, hdr, locked?, dayOff?, target? | targetPct?,
-     template?, designTheme? }
-     v2.7: `template` (bento|sahne|dergi|konsol) ve `designTheme` (7 palet)
-     flyout'un görünümünü ana pencereyle eşitler. Alan yoksa flyout
-     diskteki `ss:template` / `ss:designTheme` değerini kullanır.
-     pausedUntil epoch ms kabul edilir; saniye (≤1e12) ve ISO string de
-     çözülür. locked/dayOff/target yoksa o alanlar güncellenmez.
+     day-off | lock | open-main | brightness-set
+   - listen("ss:state") -> { brightness?, theme?, mode?, pausedUntil?,
+     licensed?, hdr?, locked?, dayOff?, target? | targetPct? }
+     brightness null/geçersiz = bilinmeyen; gerçek 0 korunur.
+     pausedUntil epoch ms; saniye (≤1e12) ve ISO string çözülür.
+     locked/dayOff/target yoksa o alanlar güncellenmez.
    Slider sürüklenirken (document.activeElement === slider) ss:state
    yalnız yüzde metnini yazar; slider konumunu ezmez.
    ════════════════════════════════════════════════════════════════════ */
@@ -27,7 +23,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { emit, listen } from "@tauri-apps/api/event";
-import { toast } from "./toast";
 
 type SsState = {
   brightness?: number | null;
@@ -40,9 +35,6 @@ type SsState = {
   dayOff?: boolean | null;
   target?: number | null;
   targetPct?: number | null;
-  /** v2.7: ana pencerenin görünüm eksenleri (`<html data-…>`). */
-  template?: string | null;
-  designTheme?: string | null;
 };
 
 function el<T extends HTMLElement>(id: string): T {
@@ -61,36 +53,39 @@ const dayOffBtn = el<HTMLButtonElement>("fx-dayoff");
 const lockBtn = el<HTMLButtonElement>("fx-lock");
 const hdrEl = el<HTMLElement>("fx-hdr");
 const versionEl = el<HTMLElement>("fx-version");
-
-/* ═══════════════ Görünüm eksenleri (v2.7) ═══════════════
-   İki pencere aynı origin'de yaşadığı için localStorage ortaktır; yine de
-   `ss:state` bu alanları taşır (ana pencere ayarı değiştirince anında). */
-
+const errorEl = el<HTMLElement>("fx-error");
 
 let committed = 0; // son BAŞARILI brightness_set değeri (geri dönüş tabanı)
 let pausedUntil = 0; // epoch ms; 0 = duraklatma yok
 let lastErr = "";
 let errTimer = 0;
 
+const UNKNOWN_BRIGHTNESS = "%-";
+const NO_TARGET = "ulaşılmak istenen değer yok";
+
 const clamp = (v: number, lo: number, hi: number): number =>
   Math.max(lo, Math.min(hi, v));
 
 const pctText = (v: number): string => `%${Math.round(v)}`;
 
-function setBrightText(v: number): void {
-  brightEl.textContent = pctText(v);
+function setBrightText(v: number | null): void {
+  brightEl.textContent = v === null ? UNKNOWN_BRIGHTNESS : pctText(v);
 }
 
-/** duzeltme v2.2 (F): yazma hataları artık toast.err ile görünür; aynı hata
- *  3 sn içinde tekrar toast olmaz (spam koruması). */
+/** Yazma hataları görünür; aynı hata kısa süre içinde tekrar basılmaz. */
 function showError(msg: string): void {
   if (msg === lastErr && errTimer) return;
   lastErr = msg;
   if (errTimer) window.clearTimeout(errTimer);
+  const detail = msg.trim();
+  errorEl.textContent = detail ? `Ayar yazılamadı: ${detail}` : "Ayar yazılamadı";
+  errorEl.hidden = false;
   errTimer = window.setTimeout(() => {
     errTimer = 0;
+    lastErr = "";
+    errorEl.hidden = true;
+    errorEl.textContent = "";
   }, 3000);
-  toast.err("Ayar yazılamadı", { detail: msg });
 }
 
 function modeLabel(mode: string | null | undefined): string {
@@ -159,16 +154,26 @@ function hideFlyout(): void {
   void invoke("flyout_hide").catch((err) => showError(String(err)));
 }
 
+function isFinitePct(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 function applyState(s: SsState): void {
-  if (typeof s.brightness === "number" && Number.isFinite(s.brightness)) {
-    const v = clamp(Math.round(s.brightness), 0, 100);
-    if (document.activeElement === slider) {
-      // kullanıcı sürüklerken yalnız yüzde metni; slider konumu ezilmez
-      setBrightText(v);
+  if (s.brightness !== undefined) {
+    if (isFinitePct(s.brightness)) {
+      const v = clamp(Math.round(s.brightness), 0, 100);
+      if (document.activeElement === slider) {
+        // kullanıcı sürüklerken yalnız yüzde metni; slider konumu ezilmez
+        setBrightText(v);
+      } else {
+        slider.value = String(v);
+        committed = v;
+        setBrightText(v);
+      }
     } else {
-      slider.value = String(v);
-      committed = v;
-      setBrightText(v);
+      // Açıkça bilinmeyen brightness eski sayıyı göstermek için korunmaz;
+      // slider'ın konumu ve son başarılı değer ayrıca uydurma oluşturulmaz.
+      setBrightText(null);
     }
   }
   if (s.theme !== undefined) dotEl.title = s.theme ?? "";
@@ -183,14 +188,15 @@ function applyState(s: SsState): void {
   if (typeof s.dayOff === "boolean") setToggle(dayOffBtn, s.dayOff);
   if (typeof s.hdr === "boolean") hdrEl.hidden = !s.hdr;
 
-  const target =
-    typeof s.target === "number"
+  if (s.target !== undefined || s.targetPct !== undefined) {
+    const target = isFinitePct(s.target)
       ? s.target
-      : typeof s.targetPct === "number"
+      : isFinitePct(s.targetPct)
         ? s.targetPct
         : null;
-  brightSub.textContent =
-    target === null ? "ulaşılmak istenen değer yok" : `ulaşılmak istenen ${pctText(target)}`;
+    brightSub.textContent =
+      target === null ? NO_TARGET : `ulaşılmak istenen ${pctText(target)}`;
+  }
 
   if (typeof s.licensed === "boolean") {
     document.documentElement.dataset.licensed = s.licensed ? "1" : "0";
@@ -234,13 +240,16 @@ document.addEventListener("keydown", (ev) => {
 
 async function boot(): Promise<void> {
   try {
-    const v = await invoke<number>("brightness_get");
-    if (typeof v === "number" && Number.isFinite(v)) {
+    const v = await invoke<number | null>("brightness_get");
+    if (isFinitePct(v)) {
       committed = clamp(Math.round(v), 0, 100);
       slider.value = String(committed);
-      setBrightText(committed);
+      setBrightText(committed); // gerçek 0 dahil; bilinmeyen sayı üretilmez
+    } else {
+      setBrightText(null);
     }
   } catch (err) {
+    setBrightText(null);
     showError(String(err));
   }
 }
@@ -254,27 +263,20 @@ void invoke<boolean>("hdr_status")
     hdrEl.hidden = true;
   });
 
-// Sürüm: getVersion() yoksa sabit yedek
+// Sürüm: yalnız gerçek getVersion() çıktısı; bilinmiyorsa boş bırak.
 void getVersion()
   .then((v) => {
     const s = String(v ?? "").trim();
-    versionEl.textContent = s ? (s.startsWith("v") ? s : `v${s}`) : "v3.1.0";
+    versionEl.textContent = s ? (s.startsWith("v") ? s : `v${s}`) : "";
   })
   .catch(() => {
-    versionEl.textContent = "v3.1.0";
+    versionEl.textContent = "";
   });
 
 void listen<SsState>("ss:state", (ev) => applyState(ev.payload)).catch((err) =>
   showError(String(err)),
 );
 
-/* Pencere her gösterildiğinde ayarları tazele: kullanıcı ana pencerede
-   şablonu değiştirip flyout'u açtığında eski görünüm kalmasın. `focus`
-   flyout gösterilirken backend tarafından odaklanınca tetiklenir. */
-document.addEventListener("visibilitychange", () => {
-});
-
-brightSub.textContent = "ulaşılmak istenen değer yok";
 updatePauseButton();
 void boot();
 window.setInterval(updatePauseButton, 30_000); // kalan dakika etiketi tazelenir
