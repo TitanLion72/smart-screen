@@ -45,7 +45,8 @@ use brightness::{get_brightness, set_brightness};
 use decide::{scene_target, Level, Source};
 use light::{classify, sample_light};
 use logger::{
-    clear_log as clear_disk_log, log_tick as write_disk_log, read_lines as read_disk_log,
+    clear_log as clear_disk_log, clear_with_undo as clear_disk_log_with_undo,
+    log_tick as write_disk_log, read_lines as read_disk_log, restore_undo as restore_disk_log_undo,
 };
 use prefs::{
     clear_prefs as wipe_prefs, get_pref as lookup_pref, learn_pref as remember_pref, list_prefs,
@@ -444,6 +445,19 @@ async fn log_lines(max: usize) -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn log_clear() -> Result<(), String> {
     run_blocking(clear_disk_log).await?
+}
+
+/// Temizleme + snapshot tek Rust islemi (ayni LOG_LOCK altinda). Donen
+/// anahtar `log_restore_undo` icin tek kullanimliktir; `null` = bos log.
+#[tauri::command]
+async fn log_clear_with_undo() -> Result<Option<u64>, String> {
+    run_blocking(clear_disk_log_with_undo).await?
+}
+
+/// Tek kullanimlik anahtarla geri alir; arada gelen yeni satirlar korunur.
+#[tauri::command]
+async fn log_restore_undo(token: u64) -> Result<(), String> {
+    run_blocking(move || restore_disk_log_undo(token)).await?
 }
 
 /// Günlük dosyasını varsayılan editörde açar (destek akışı).
@@ -1144,6 +1158,8 @@ pub fn run() {
             log_tick,
             log_lines,
             log_clear,
+            log_clear_with_undo,
+            log_restore_undo,
             open_log,
             pref_learn,
             pref_get,

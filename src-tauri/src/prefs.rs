@@ -192,9 +192,18 @@ fn save(path: &PathBuf, store: &Store) -> Result<(), String> {
         return Err("prefs kok obje degil".to_string());
     }
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("prefs dizini olusturulamadi: {e}"))?;
+    }
     let tmp = tmp_path(path);
-    fs::write(&tmp, text + "\n").map_err(|e| format!("prefs temp yazilamadi: {e}"))?;
-    fs::rename(&tmp, path).map_err(|e| format!("prefs yeniden adlandirilamadi: {e}"))?;
+    if let Err(e) = fs::write(&tmp, text + "\n") {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("prefs temp yazilamadi: {e}"));
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("prefs yeniden adlandirilamadi: {e}"));
+    }
     Ok(())
 }
 
@@ -542,5 +551,37 @@ mod tests {
         assert_eq!(load(&p).prefs.len(), 1);
         fs::remove_file(&p).ok();
         fs::remove_file(bak).ok();
+    }
+
+    #[test]
+    fn save_creates_missing_parent_dirs_and_keeps_existing_file() {
+        let root = std::env::temp_dir().join(format!("ss-prefs-{}-nested", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let p = root.join("a").join("b").join("prefs.json");
+        let store = Store {
+            prefs: vec![Pref {
+                hour: 18,
+                light: "dim/warm".into(),
+                name: "ss-dusk".into(),
+                mode: "dark".into(),
+                seen: 1,
+            }],
+            bright: Vec::new(),
+            version: STORE_VERSION,
+        };
+        save(&p, &store).unwrap();
+        assert!(p.exists(), "save ust dizini olusturmadi");
+        assert_eq!(load(&p).prefs.len(), 1);
+
+        // Mevcut dosyayi silmez; bilinmeyen anahtarlari da korur.
+        let mut doc: Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+        doc["extra"] = serde_json::json!(7);
+        fs::write(&p, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+        save(&p, &store).unwrap();
+        assert!(p.exists());
+        let after: Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(after["extra"], 7);
+        assert_eq!(after["prefs"].as_array().unwrap().len(), 1);
+        fs::remove_dir_all(&root).ok();
     }
 }
