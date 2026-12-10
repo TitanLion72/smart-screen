@@ -93,6 +93,108 @@ pub struct ColorTempInfo {
     pub increment: Option<u32>,
 }
 
+/// Renk sıcaklığı yazma sonucu. IPC bu temsili döndürür; `status` alanı
+/// istemcinin dallanma noktasıdır (bkz. testlerdeki kesin JSON).
+///
+/// `Written.kelvin` **komut edilen** (monitör VCP maksimumuna göre
+/// gerçekleşen) değerdir — DDC readback yapılmadığı için doğrulanmış okuma
+/// olduğu iddia edilmez.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum KelvinOutcome {
+    /// Şimdi yazılmadı; sonraki turda yeniden denenecek (hız sınırı, HDR,
+    /// geçici DDC hatası).
+    Deferred { reason: String },
+    /// Son yazılanla fark eşiğin altında; monitör OSD'si titretilmedi.
+    Unchanged {
+        kelvin: i32,
+        last_kelvin: i32,
+        reason: String,
+    },
+    /// VCP 0x0C yazıldı; `kelvin` monitörün bildirdiği üst sınıra göre
+    /// gerçekleşen değerdir (readback değil).
+    Written { kelvin: i32 },
+    /// Monitör bu özelliği desteklemiyor (kesin sonuç).
+    Unsupported { reason: String },
+    /// DDC yazması denendi ve başarısız oldu.
+    Failed { reason: String },
+}
+
+/// Yazma öncesi karar (SAF): yaz / ertele / değiştirme.
+#[derive(Debug, PartialEq, Eq)]
+enum WriteDecision {
+    Write,
+    Deferred,
+    Unchanged { last_kelvin: i32 },
+}
+
+/// Son yazmadan bu yana geçen süre + son K verisiyle yazma kararı (SAF).
+fn write_decision(last: Option<(Duration, i32)>, kelvin: i32) -> WriteDecision {
+    match last {
+        None => WriteDecision::Write,
+        Some((elapsed, last_kelvin)) => {
+            if elapsed < MIN_WRITE_INTERVAL {
+                WriteDecision::Deferred
+            } else if !kelvin_differs_enough(Some(last_kelvin), kelvin) {
+                WriteDecision::Unchanged { last_kelvin }
+            } else {
+                WriteDecision::Write
+            }
+        }
+    }
+}
+
+/// Yazma kararını sonuç tipine çevirir; `None` gerçekten yazılacağı anlamına
+/// gelir (SAF).
+fn decision_outcome(decision: WriteDecision, kelvin: i32) -> Option<KelvinOutcome> {
+    match decision {
+        WriteDecision::Write => None,
+        WriteDecision::Deferred => Some(KelvinOutcome::Deferred {
+            reason: "hız sınırı: 10 dakikada bir yazılır".to_string(),
+        }),
+        WriteDecision::Unchanged { last_kelvin } => Some(KelvinOutcome::Unchanged {
+            kelvin,
+            last_kelvin,
+            reason: "fark küçük".to_string(),
+        }),
+    }
+}
+
+/// HDR ve yetenek kapıları (SAF). `None` = yazma denenebilir.
+fn precondition_outcome(caps: &Caps, hdr: bool) -> Option<KelvinOutcome> {
+    if hdr {
+        return Some(KelvinOutcome::Deferred {
+            reason: "HDR açık".to_string(),
+        });
+    }
+    match caps {
+        Caps::Supported { .. } => None,
+        Caps::Unsupported(why) => Some(KelvinOutcome::Unsupported {
+            reason: why.clone(),
+        }),
+        Caps::Unknown => Some(KelvinOutcome::Deferred {
+            reason: "renk sıcaklığı desteği sorgulanamadı; sonraki turda yeniden denenecek"
+                .to_string(),
+        }),
+    }
+}
+
+/// DDC yazma sonucunu Kelvin sonucuna çevirir (SAF). Başarıda gerçekleşen K,
+/// monitörün VCP maksimumuna göre hesaplanır; readback yapılmaz.
+fn finish_write(
+    result: &Result<(), String>,
+    value: u32,
+    increment: u32,
+    requested: i32,
+) -> KelvinOutcome {
+    match result {
+        Ok(()) => KelvinOutcome::Written {
+            kelvin: value_to_kelvin(value, increment).unwrap_or(requested),
+        },
+        Err(e) => KelvinOutcome::Failed { reason: e.clone() },
+    }
+}
+
 /// Kelvin'i yazma aralığına kelepçeler (SAF).
 pub fn clamp_kelvin(kelvin: i32) -> i32 {
     kelvin.clamp(KELVIN_MIN, KELVIN_MAX)
@@ -267,43 +369,56 @@ pub fn info() -> Result<Vec<ColorTempInfo>, String> {
 
 /// Monitörün renk sıcaklığını yazar (kelvin). Kurallar: kelepçe, HDR kapısı,
 /// yetenek denetimi, >250 K fark + 10 dk hız sınırı, 3 hatada kapatma.
-pub fn set_color_temp(device: &str, kelvin: i32) -> Result<(), String> {
+///
+/// Gerçek DDC yazması başarısız olursa `Ok(Failed)` döner (beklenen donanım
+/// sonucu). Beklenmeyen iç hatalar `Err` olarak korunur; böylece IPC katmanı
+/// "yazıldı" ile "yazılamadı"yı karıştırmaz.
+pub fn set_color_temp(device: &str, kelvin: i32) -> Result<KelvinOutcome, String> {
     let kelvin = clamp_kelvin(kelvin);
     let caps = probe_caps(device);
     let hdr = crate::hdr::is_hdr(device);
     note_status(device, matches!(caps, Caps::Supported { .. }), hdr);
-    if hdr {
-        return Err("HDR açık".to_string());
+    if let Some(outcome) = precondition_outcome(&caps, hdr) {
+        return Ok(outcome);
     }
     let (increment, max) = match caps {
         Caps::Supported { increment, max } => (increment, max),
-        Caps::Unsupported(why) => return Err(why),
-        Caps::Unknown => return Err("renk sıcaklığı desteği sorgulanamadı".to_string()),
+        // `precondition_outcome` bu iki durumu yukarıda tüketti.
+        Caps::Unsupported(why) => return Ok(KelvinOutcome::Unsupported { reason: why }),
+        Caps::Unknown => {
+            return Ok(KelvinOutcome::Deferred {
+                reason: "renk sıcaklığı desteği sorgulanamadı; sonraki turda yeniden denenecek"
+                    .to_string(),
+            })
+        }
     };
     // Hız/fark koşulları kilit altında değerlendirilir; DDC yazması kilitsiz.
-    {
-        let mut guard = lock_state();
-        let st = guard.entry(device.to_string()).or_default();
-        if let Some((at, last_k)) = st.last_write {
-            if at.elapsed() < MIN_WRITE_INTERVAL {
-                drop(guard);
-                log_note(&format!(
-                    "hız sınırı: {device} için 10 dakikada bir yazılır"
-                ));
-                return Ok(());
-            }
-            if !kelvin_differs_enough(Some(last_k), kelvin) {
-                drop(guard);
-                log_note(&format!(
-                    "fark küçük: {device} son {last_k} K, istenen {kelvin} K"
-                ));
-                return Ok(());
-            }
+    let last = {
+        let guard = lock_state();
+        guard
+            .get(device)
+            .and_then(|st| st.last_write)
+            .map(|(at, last_k)| (at.elapsed(), last_k))
+    };
+    if let Some(outcome) = decision_outcome(write_decision(last, kelvin), kelvin) {
+        if matches!(outcome, KelvinOutcome::Deferred { .. }) {
+            log_note(&format!(
+                "hız sınırı: {device} için 10 dakikada bir yazılır"
+            ));
+        } else if let KelvinOutcome::Unchanged { last_kelvin, .. } = &outcome {
+            log_note(&format!(
+                "fark küçük: {device} son {last_kelvin} K, istenen {kelvin} K"
+            ));
         }
+        return Ok(outcome);
     }
+    // `Caps::Supported` artış > 0 garantiler; None burada beklenmeyen bir iç
+    // tutarsızlıktır, "desteklenmiyor" diye yutulmaz — IPC Err görür.
     let value = kelvin_to_value(kelvin, increment, max)
-        .ok_or_else(|| "renk sıcaklığı adışı 0 bildirildi (desteklenmiyor)".to_string())?;
-    match write_vcp(device, value) {
+        .ok_or_else(|| "renk sıcaklığı adımı 0 (beklenmeyen durum)".to_string())?;
+    let result = write_vcp(device, value);
+    let outcome = finish_write(&result, value, increment, kelvin);
+    match &result {
         Ok(()) => {
             // duzeltme (md.7): last_write'a İSTENEN değil GERÇEKLEŞEN K yazılır
             // — VCP maksimumu değeri kıstığında realize edilen K istenenden
@@ -313,7 +428,6 @@ pub fn set_color_temp(device: &str, kelvin: i32) -> Result<(), String> {
             let st = guard.entry(device.to_string()).or_default();
             st.last_write = Some((Instant::now(), realized));
             st.errors = 0;
-            Ok(())
         }
         Err(e) => {
             let mut guard = lock_state();
@@ -322,9 +436,9 @@ pub fn set_color_temp(device: &str, kelvin: i32) -> Result<(), String> {
             if st.errors >= MAX_CONSECUTIVE_ERRORS {
                 st.caps = Caps::Unsupported(format!("art arda {MAX_CONSECUTIVE_ERRORS} hata: {e}"));
             }
-            Err(e)
         }
     }
+    Ok(outcome)
 }
 
 /// Monitörün anlık kelvin değeri: VCP 0x0C oku + formül. Okunamazsa None.
@@ -739,5 +853,121 @@ mod tests {
         );
         assert_eq!(caps, Caps::Unsupported("VCP 0x0C desteklemiyor".into()));
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn vcp_absent_is_unsupported_outcome() {
+        let outcome = precondition_outcome(&Caps::Unsupported("no vcp".into()), false);
+        assert_eq!(
+            outcome,
+            Some(KelvinOutcome::Unsupported {
+                reason: "no vcp".into()
+            })
+        );
+    }
+
+    #[test]
+    fn hdr_and_unknown_caps_are_deferred() {
+        let caps = Caps::Supported {
+            increment: 500,
+            max: 5,
+        };
+        assert!(matches!(
+            precondition_outcome(&caps, true),
+            Some(KelvinOutcome::Deferred { .. })
+        ));
+        assert!(matches!(
+            precondition_outcome(&Caps::Unknown, false),
+            Some(KelvinOutcome::Deferred { .. })
+        ));
+        assert_eq!(precondition_outcome(&caps, false), None);
+    }
+
+    #[test]
+    fn rate_limited_write_is_deferred() {
+        let decision = write_decision(Some((Duration::from_secs(60), 4000)), 5000);
+        assert_eq!(decision, WriteDecision::Deferred);
+        assert!(matches!(
+            decision_outcome(decision, 5000),
+            Some(KelvinOutcome::Deferred { .. })
+        ));
+    }
+
+    #[test]
+    fn interval_boundary_is_no_longer_rate_limited() {
+        // Tam 10 dakika: artık fark kuralı devreye girer.
+        assert_eq!(
+            write_decision(Some((MIN_WRITE_INTERVAL, 3000)), 5000),
+            WriteDecision::Write
+        );
+    }
+
+    #[test]
+    fn small_delta_is_unchanged() {
+        let decision = write_decision(Some((MIN_WRITE_INTERVAL, 5000)), 5100);
+        assert_eq!(decision, WriteDecision::Unchanged { last_kelvin: 5000 });
+        assert_eq!(
+            decision_outcome(decision, 5100),
+            Some(KelvinOutcome::Unchanged {
+                kelvin: 5100,
+                last_kelvin: 5000,
+                reason: "fark küçük".into()
+            })
+        );
+    }
+
+    #[test]
+    fn successful_write_reports_realized_kelvin() {
+        // VCP max=5, artış=500: istenen 6500 K monitörde 5500 K'a oturur.
+        assert_eq!(
+            finish_write(&Ok(()), 5, 500, 6500),
+            KelvinOutcome::Written { kelvin: 5500 }
+        );
+    }
+
+    #[test]
+    fn write_failure_is_failed_outcome() {
+        assert_eq!(
+            finish_write(&Err("ddc busy".into()), 5, 500, 6500),
+            KelvinOutcome::Failed {
+                reason: "ddc busy".into()
+            }
+        );
+    }
+
+    #[test]
+    fn kelvin_outcome_json_contract() {
+        // TS tarafı bu alan adlarına göre dallanır; sözleşme testle kilitli.
+        let json = |o: KelvinOutcome| serde_json::to_string(&o).unwrap();
+        assert_eq!(
+            json(KelvinOutcome::Written { kelvin: 5500 }),
+            r#"{"status":"written","kelvin":5500}"#
+        );
+        assert_eq!(
+            json(KelvinOutcome::Deferred {
+                reason: "retry later".into()
+            }),
+            r#"{"status":"deferred","reason":"retry later"}"#
+        );
+        assert_eq!(
+            json(KelvinOutcome::Unchanged {
+                kelvin: 5100,
+                last_kelvin: 5000,
+                reason: "small".into()
+            }),
+            r#"{"status":"unchanged","kelvin":5100,"last_kelvin":5000,"reason":"small"}"#
+        );
+        assert_eq!(
+            json(KelvinOutcome::Unsupported {
+                reason: "no vcp".into()
+            }),
+            r#"{"status":"unsupported","reason":"no vcp"}"#
+        );
+        assert_eq!(
+            json(KelvinOutcome::Failed {
+                reason: "ddc busy".into()
+            }),
+            r#"{"status":"failed","reason":"ddc busy"}"#
+        );
     }
 }

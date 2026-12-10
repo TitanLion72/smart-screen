@@ -104,27 +104,81 @@ pub fn get_brightness(id: &str) -> Result<u8, String> {
     }
 }
 
+/// Harici yazma kapisinin kullaniciya gorunen mesaji. Mevcut metin korunur:
+/// siniflandirilmis harici monitorde hata sozlesmesi degismesin.
+const LICENSE_REQUIRED: &str = "harici monitör kontrolü Pro lisans gerektirir";
+
+/// Yazma plani: gercek DDC yazmasi mi, yalniz WMI mi, yoksa kapi mi?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WritePlan {
+    Wmi,
+    Ddc,
+    Denied,
+}
+
+/// Pro kapisini **yazma yoluna** gore uygular (SAF; lisans sorgusu yalniz
+/// gercekten gerekliyse cagrilir).
+///
+/// - Dahili panel: her zaman WMI, lisans sorgulanmaz.
+/// - Siniflandirilmis harici: DDC; Pro yoksa kapi.
+/// - Tek monitor + siniflandirma yok: Pro'suz yalniz WMI (calisan laptopu
+///   korur), Pro'lu DDC.
+/// - Cok monitor + siniflandirma yok: Pro'suz temiz ret; Pro'lu DDC.
+fn plan_write(
+    is_internal: bool,
+    classified: bool,
+    monitor_count: usize,
+    is_pro: impl FnOnce() -> bool,
+) -> WritePlan {
+    if is_internal {
+        return WritePlan::Wmi;
+    }
+    if is_pro() {
+        return WritePlan::Ddc;
+    }
+    // Pro yok: yalniz siniflandirilamamis TEK monitor WMI'ya duser (calisan
+    // laptopu korur); digerleri temiz reddedilir. Gercek DDC yazmasi asla Pro'suz.
+    if !classified && monitor_count == 1 {
+        WritePlan::Wmi
+    } else {
+        WritePlan::Denied
+    }
+}
+
+/// Tek monitorun parlakligini yazar (yuzde 0-100) ve kullanilan yolu
+/// (`"wmi"` | `"ddc"`) dondurur. Harici gercek DDC yazmasi Pro lisans ister;
+/// dahili panel her zaman serbesttir.
+pub fn set_brightness_gated(
+    id: &str,
+    value: u8,
+    is_pro: impl FnOnce() -> bool,
+) -> Result<&'static str, String> {
+    let snap = snapshot()?;
+    let m = find_monitor(&snap, id)?;
+    let plan = plan_write(m.is_internal, snap.classified, snap.monitors.len(), is_pro);
+    match plan {
+        WritePlan::Denied => Err(LICENSE_REQUIRED.to_string()),
+        WritePlan::Wmi => crate::brightness::set_brightness(value)
+            .map(|_| "wmi")
+            .map_err(|e| with_hdr_hint(e, crate::hdr::is_hdr(&m.device))),
+        WritePlan::Ddc => write_ddc_path(m, value, snap.monitors.len() == 1)
+            .map_err(|e| with_hdr_hint(e, crate::hdr::is_hdr(&m.device))),
+    }
+}
+
 /// Tek monitorun parlakligini yazar (yuzde 0-100). Harici monitor (DDC)
 /// kontrolu Pro lisans ister; dahili panel her zaman serbesttir.
 ///
 /// Tek tarama (snapshot) ile hem Pro kapisi hem yazma cozulur; `is_pro`
 /// yalniz gercekten harici yazma gerekiyorsa cagrilir (lisans maliyeti
-/// bosuna odenmez).
+/// bosuna odenmez). Imza ve hata sozlesmesi v5.0 ile aynidir; yol bilgisi
+/// isteyen cagiran `set_brightness_gated` kullanir.
 pub fn set_brightness_checked(
     id: &str,
     value: u8,
     is_pro: impl FnOnce() -> bool,
 ) -> Result<(), String> {
-    let snap = snapshot()?;
-    let m = find_monitor(&snap, id)?;
-    // Siniflandirma kaybedildiyse (QueryDisplayConfig basarisiz) kapıyı
-    // uygulamayiz: dahili panel yanlislikla engellenmesin. Yazma yolu zaten
-    // tek monitörlü sistemde WMI'ya duser.
-    if !m.is_internal && snap.classified && !is_pro() {
-        return Err("harici monitör kontrolü Pro lisans gerektirir".to_string());
-    }
-    write_value(m, value, snap.monitors.len() == 1)
-        .map_err(|e| with_hdr_hint(e, crate::hdr::is_hdr(&m.device)))
+    set_brightness_gated(id, value, is_pro).map(|_| ())
 }
 
 /// Hata metnine HDR bağlamı ekler.
@@ -142,19 +196,16 @@ fn with_hdr_hint(err: String, hdr: bool) -> String {
     format!("{err} (HDR açık: bu monitör DDC/CI parlaklığını reddedebilir)")
 }
 
-/// Dahili panel WMI'ya, harici monitor DDC'ye yazar; DDC hatasinda tek
-/// monitörlü kurulumda son sans olarak WMI'ya duser.
+/// Harici monitor DDC'ye yazar; DDC hatasinda tek monitörlü kurulumda son
+/// sans olarak WMI'ya duser. Basarida gercekten kullanilan yolu dondurur.
 ///
 /// v3.6: DDC hatasi **bir kez** yeniden denenir. Neden: monitör uyanırken,
 /// HDR geçişinde veya sürücü meşgulken DDC geçici olarak cevap vermiyor
 /// (twinkle-tray#1187, 342 açık issue). Tek denemede vazgeçmek o turun
 /// parlaklığını kaybettiriyordu.
-fn write_value(m: &RawMonitor, value: u8, single: bool) -> Result<(), String> {
-    if m.is_internal {
-        return crate::brightness::set_brightness(value).map(|_| ());
-    }
+fn write_ddc_path(m: &RawMonitor, value: u8, single: bool) -> Result<&'static str, String> {
     let ddc = match ddc_set_brightness(m, value) {
-        Ok(()) => return Ok(()),
+        Ok(()) => return Ok("ddc"),
         Err(e) if should_retry(&e) => {
             std::thread::sleep(std::time::Duration::from_millis(120));
             ddc_set_brightness(m, value)
@@ -162,12 +213,12 @@ fn write_value(m: &RawMonitor, value: u8, single: bool) -> Result<(), String> {
         Err(e) => Err(e),
     };
     match ddc {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok("ddc"),
         Err(e) => {
             // Tek monitörlü kurulumda WMI son şans (dahili panel sanılmış olabilir).
             if single {
                 crate::brightness::set_brightness(value)
-                    .map(|_| ())
+                    .map(|_| "wmi")
                     .map_err(|_| e)
             } else {
                 Err(e)
@@ -563,6 +614,42 @@ mod tests {
     fn api_name_splits_on_internal() {
         assert_eq!(api_name(true), "wmi");
         assert_eq!(api_name(false), "ddc");
+    }
+
+    #[test]
+    fn internal_write_never_queries_license() {
+        let mut asked = false;
+        let plan = plan_write(true, false, 2, || {
+            asked = true;
+            false
+        });
+        assert_eq!(plan, WritePlan::Wmi, "dahili panel WMI'ya yazmalı");
+        assert!(!asked, "dahili panelde lisans hiç sorgulanmamalı");
+    }
+
+    #[test]
+    fn classified_external_is_pro_gated() {
+        assert_eq!(plan_write(false, true, 1, || false), WritePlan::Denied);
+        assert_eq!(plan_write(false, true, 1, || true), WritePlan::Ddc);
+    }
+
+    #[test]
+    fn unclassified_single_free_uses_wmi_only() {
+        // Siniflandirma kaybi calisan laptopu engellememeli: Pro'suz yalniz
+        // WMI denenir, DDC'ye (Pro gerektiren yola) girilmez.
+        assert_eq!(plan_write(false, false, 1, || false), WritePlan::Wmi);
+        assert_eq!(plan_write(false, false, 1, || true), WritePlan::Ddc);
+    }
+
+    #[test]
+    fn unclassified_multi_free_is_denied_cleanly() {
+        assert_eq!(plan_write(false, false, 2, || false), WritePlan::Denied);
+        assert_eq!(plan_write(false, false, 2, || true), WritePlan::Ddc);
+    }
+
+    #[test]
+    fn license_denial_keeps_existing_wording() {
+        assert!(LICENSE_REQUIRED.contains("Pro lisans"));
     }
 
     #[test]
