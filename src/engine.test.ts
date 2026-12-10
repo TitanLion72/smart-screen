@@ -16,6 +16,8 @@ import {
   applyLearnDelta,
   autoPaletteDue,
   batteryPlan,
+  boostEligible,
+  boostRestoreAllowed,
   extendRespect,
   finalTarget,
   isExternalChange,
@@ -23,6 +25,7 @@ import {
   isIndependentTurn,
   isIntentTheme,
   idleDim,
+  isGenuineMediaApp,
   isMediaApp,
   paletteForHour,
   palettePhaseLabel,
@@ -278,6 +281,65 @@ test("isMediaApp oynaticilari taniyor", () => {
   assert.equal(isMediaApp(""), false);
   assert.equal(isMediaApp("   "), false);
 });
+
+// ---------- v5.1/F2: boost uygunlugu + guvenli geri donus ----------
+
+const CLEAN_BOOST = {
+  optedIn: true,
+  frontIsGenuineMedia: true,
+  locked: false,
+  paused: false,
+  dayOff: false,
+  doNotTouch: false,
+  excluded: false,
+};
+
+test("boostEligible: yalniz opt-in + gercek medya + temiz durumda true", () => {
+  assert.equal(boostEligible(CLEAN_BOOST), true);
+  // Opt-in kapali: varsayilan boyle (gameBright "0").
+  assert.equal(boostEligible({ ...CLEAN_BOOST, optedIn: false }), false);
+  // Bilinen medya/oyun exe'si degil: tarayici, PDF, keyfi engel listesi ogesi.
+  assert.equal(boostEligible({ ...CLEAN_BOOST, frontIsGenuineMedia: false }), false);
+  // Kilit / duraklatma / gun kapali / dokunma / dislama.
+  assert.equal(boostEligible({ ...CLEAN_BOOST, locked: true }), false);
+  assert.equal(boostEligible({ ...CLEAN_BOOST, paused: true }), false);
+  assert.equal(boostEligible({ ...CLEAN_BOOST, dayOff: true }), false);
+  assert.equal(boostEligible({ ...CLEAN_BOOST, doNotTouch: true }), false);
+  assert.equal(boostEligible({ ...CLEAN_BOOST, excluded: true }), false);
+});
+
+test("isGenuineMediaApp: oynatici + oyun evet, PDF/tarayici hayir", () => {
+  assert.equal(isGenuineMediaApp("vlc.exe"), true);
+  assert.equal(isGenuineMediaApp("mpc-hc64.exe"), true);
+  assert.equal(isGenuineMediaApp("mpc-be.exe"), true);
+  assert.equal(isGenuineMediaApp("plex.exe"), true);
+  assert.equal(isGenuineMediaApp("C:\\Games\\CS2\\cs2.exe"), true);
+  assert.equal(isGenuineMediaApp("eldenring.exe"), true);
+  assert.equal(isGenuineMediaApp("chrome.exe"), false, "tarayici medya sayilmaz");
+  assert.equal(isGenuineMediaApp("msedge.exe"), false);
+  assert.equal(isGenuineMediaApp("sumatrapdf.exe"), false, "PDF okuyucu boost almaz");
+  assert.equal(isGenuineMediaApp("acrord32.exe"), false);
+  assert.equal(isGenuineMediaApp(""), false);
+});
+
+test("boostRestoreAllowed: sahiplik + tolerans + kilit/duraklatma kapisi", () => {
+  const base = { wrote: true, lastWritten: 100, current: 100, locked: false, paused: false };
+  assert.equal(boostRestoreAllowed(base), true);
+  // Biz yazmadiysak geri donecek bir sey yok.
+  assert.equal(boostRestoreAllowed({ ...base, wrote: false }), false);
+  // Kilit/duraklatma: geri yazim ertelenir.
+  assert.equal(boostRestoreAllowed({ ...base, locked: true }), false);
+  assert.equal(boostRestoreAllowed({ ...base, paused: true }), false);
+  // Readback bizim yazdigimizdan uzak: kullanici/donanim degistirdi, dokunma.
+  assert.equal(boostRestoreAllowed({ ...base, current: 96 }), false);
+  assert.equal(boostRestoreAllowed({ ...base, current: 100 - 3 }), true, "sinirda tolerans");
+  assert.equal(boostRestoreAllowed({ ...base, current: 100 - 4 }), false);
+  // Kayit yoksa veya sayi gecersizse yazma.
+  assert.equal(boostRestoreAllowed({ ...base, lastWritten: null }), false);
+  assert.equal(boostRestoreAllowed({ ...base, current: Number.NaN }), false);
+  assert.equal(boostRestoreAllowed({ ...base, tolerance: 5, current: 95 }), true, "ozel tolerans");
+});
+
 
 // ---------- v3.6: uyanma tespiti ----------
 

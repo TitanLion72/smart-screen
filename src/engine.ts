@@ -337,11 +337,15 @@ const MEDIA_APPS = new Set([
   "mpvnet.exe",
   "mpc-hc.exe",
   "mpc-hc64.exe",
+  "mpc-be.exe",
+  "mpc-be64.exe",
   "potplayer.exe",
   "potplayermini.exe",
   "potplayermini64.exe",
   "wmplayer.exe",
   "kodi.exe",
+  "plex.exe",
+  "plexmediaplayer.exe",
 ]);
 
 /**
@@ -354,6 +358,112 @@ export function isMediaApp(exe: string): boolean {
   if (typeof exe !== "string") return false;
   const name = exe.trim().toLowerCase().split(/[\\/]/).pop() ?? "";
   return MEDIA_APPS.has(name);
+}
+
+/**
+ * Tanınmış masaüstü oyun exe'leri (dosya adı, tam yol değil).
+ *
+ * Boost yalnız burada adı geçen oyunlara ve `MEDIA_APPS` oynatıcılarına
+ * açılabilir. Tarayıcı, PDF okuyucu ya da kullanıcının engel listesine
+ * eklediği keyfi bir uygulama "gerçek medya" sayılmaz — tam ekran olması
+ * tek başına yetmez (v5.1/F2).
+ */
+const GAME_APPS = new Set([
+  "cs2.exe",
+  "csgo.exe",
+  "dota2.exe",
+  "valorant-win64-shipping.exe",
+  "league of legends.exe",
+  "rocketleague.exe",
+  "fortniteclient-win64-shipping.exe",
+  "gta5.exe",
+  "rdr2.exe",
+  "eldenring.exe",
+  "witcher3.exe",
+  "cyberpunk2077.exe",
+  "overwatch.exe",
+  "destiny2.exe",
+  "r5apex.exe",
+  "rainbowsix.exe",
+  "rainbowsix_dx11.exe",
+  "tslgame.exe",
+  "bg3.exe",
+  "bg3_dx11.exe",
+  "sc2.exe",
+  "wow.exe",
+  "hearthstone.exe",
+  "ffxiv.exe",
+  "ffxiv_dx11.exe",
+  "osu!.exe",
+  "minecraft.windows.exe",
+]);
+
+/**
+ * Ön plandaki exe gerçek bir video oynatıcısı ya da tanınmış oyun mu?
+ *
+ * `frontIsGenuineMedia` yalnız buradan beslenir. `allowItems` / engel listesi
+ * bu kapıya girmez: listede olmak uygulamayı medya yapmaz.
+ */
+export function isGenuineMediaApp(exe: string): boolean {
+  if (typeof exe !== "string") return false;
+  const name = exe.trim().toLowerCase().split(/[\\/]/).pop() ?? "";
+  return MEDIA_APPS.has(name) || GAME_APPS.has(name);
+}
+
+// ---------- v5.1/F2: boost uygunlugu + guvenli geri donus ----------
+
+/**
+ * Oyun/video sirasinda %100 boost'un bu turda yazilip yazilmayacagi.
+ *
+ * `allowlist` bilerek yoktur: izin listesi dondurma kararini etkiler, boost
+ * uygunlugunu degil. `frontIsGenuineMedia` çağıran tarafından yalnız
+ * `isGenuineMediaApp` ile doldurulur. Varsayilan `gameBright` kapalidir;
+ * opt-in olmadan hicbir boost yazilmaz.
+ */
+export interface BoostInput {
+  optedIn: boolean;
+  frontIsGenuineMedia: boolean;
+  locked: boolean;
+  paused: boolean;
+  dayOff: boolean;
+  doNotTouch: boolean;
+  excluded: boolean;
+}
+
+export function boostEligible(i: BoostInput): boolean {
+  return (
+    i.optedIn &&
+    i.frontIsGenuineMedia &&
+    !i.locked &&
+    !i.paused &&
+    !i.dayOff &&
+    !i.doNotTouch &&
+    !i.excluded
+  );
+}
+
+/**
+ * Boost'u geri yazmak guvenli mi?
+ *
+ * - `wrote`: yalniz bizim gercekten yazdigimiz bir boost geri alinir.
+ * - Kilit/duraklatma: yazim ertelenir (cagiran `boostRestorePending` tutar).
+ * - `lastWritten` ile okunan deger arasindaki fark `tolerance`i asarsa
+ *   kullanici ya da baska donanim mudahale etmistir; dokunmayiz.
+ */
+export function boostRestoreAllowed(p: {
+  wrote: boolean;
+  lastWritten: number | null;
+  current: number;
+  locked: boolean;
+  paused: boolean;
+  tolerance?: number;
+}): boolean {
+  if (!p.wrote) return false;
+  if (p.locked || p.paused) return false;
+  if (p.lastWritten === null || !Number.isFinite(p.lastWritten)) return false;
+  if (!Number.isFinite(p.current)) return false;
+  const tolerance = p.tolerance ?? WRITE_TOLERANCE;
+  return Math.abs(p.current - p.lastWritten) <= tolerance;
 }
 
 /**
