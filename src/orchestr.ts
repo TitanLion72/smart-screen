@@ -933,7 +933,12 @@ export async function applyMonitorColorTemp(warmth: number): Promise<void> {
   }
 }
 
-export async function applyWarmth(force = false): Promise<void> {
+/**
+ * Sıcak tonu uygular. Dönen değer: yazım yolu hatasız tamamlandı mı?
+ * `false` yalnız beklenmedik hata demektir; "off"/gece ışığı/aynı değer gibi
+ * bilinçli yazmama yolları `true` sayılır (tekrar denemek anlamsız).
+ */
+export async function applyWarmth(force = false): Promise<boolean> {
   try {
     syncCamState();
     if (S.warmMode === "off") {
@@ -941,7 +946,7 @@ export async function applyWarmth(force = false): Promise<void> {
       S.lastWarmApplied = 0;
       // Monitör de nötre dönsün; yoksa "kapattım ama ekran sarı" kalır.
       await applyMonitorColorTemp(0);
-      return;
+      return true;
     }
     // Windows gece ışığı açıksa kendi rampaımızı yazmayız: iki katman üst
     // üste binerse ekran iki kez sararır. Önce bizim rampayı geri al.
@@ -954,7 +959,7 @@ export async function applyWarmth(force = false): Promise<void> {
           "warn",
         );
       }
-      return;
+      return true;
     }
     let percent: number | null;
     if (S.warmMode === "fixed") {
@@ -988,7 +993,7 @@ export async function applyWarmth(force = false): Promise<void> {
     // Monitör katmanı gamma eşiğinden bağımsız: harici ekranın kendi ayarı
     // 3 puanlık yazılımsal farktan etkilenmesin (DDC yazması pahalı).
     await applyMonitorColorTemp(value);
-    if (!force && S.lastWarmApplied !== null && Math.abs(value - S.lastWarmApplied) < 3) return;
+    if (!force && S.lastWarmApplied !== null && Math.abs(value - S.lastWarmApplied) < 3) return true;
     await invoke("gamma_set_warmth", { percent: value });
     S.lastWarmApplied = value;
     // v2.5: sürücü rampayı sessizce reddedebiliyor (SetDeviceGammaRamp sezgisi).
@@ -1005,10 +1010,12 @@ export async function applyWarmth(force = false): Promise<void> {
         );
       }
     }
+    return true;
   } catch (e) {
     log("ekran sarılaştırılamadı: " + String(e), "bad");
     // duzeltme v2.2 (D): sıcaklık uygulanamadıysa hata toast'u — tek sefer.
     toastErrOnce("Ekran sarılaştırılamadı", String(e));
+    return false;
   }
 }
 
@@ -1049,6 +1056,8 @@ export function setWarmMode(v: WarmMode): void {
   S.warmMode = v;
   setSetting("warmMode", v);
   log("ekranı sarılaştırma: " + WARM_MODE_LABEL[v]);
+  // Elle seçim açık niyettir: bekleyen açılış/uyanış kurtarması tekrar yazmasın.
+  warmthRecoveryPending = false;
   void applyWarmth(true);
   render();
 }
@@ -1056,6 +1065,8 @@ export function setWarmMode(v: WarmMode): void {
 export function setWarmPercent(v: number): void {
   S.warmPercent = Math.max(0, Math.min(100, Math.round(v)));
   setSetting("warmPercent", String(S.warmPercent));
+  // Elle şiddet seçimi: bekleyen kurtarma aynı değeri tekrar yazmasın.
+  warmthRecoveryPending = false;
   void applyWarmth(true);
   render();
 }
@@ -2071,6 +2082,15 @@ async function reconcileBoostRestore(reason: string, explicit: boolean): Promise
   }
 }
 
+/**
+ * Uyku/restart sonrası sürücü gamma rampası sıfırlanmış olabilir. Kurtarma
+ * **tek atımlıktır**: uyanışta ya da açılışta bir kez kurulur, ilk GÜVENLİ
+ * turda tüketilir. Kilit/duraklatma/dondurma erken dönüşlerinde bayrak kalır,
+ * böylece ilk güvenli turda (pause bitince, kilit açılınca) uygulanır.
+ * Sabit/kapalı kip periyodik olarak yeniden yazılmaz — yalnız bu bayrak.
+ */
+let warmthRecoveryPending = true;
+
 async function runTick(reason: TickReason): Promise<void> {
   const tickAt = Date.now();
   // Yalnız explicit measure yolları fresh sample bypass ister; diğer tüm
@@ -2081,6 +2101,7 @@ async function runTick(reason: TickReason): Promise<void> {
   // Bu yüzden tazeleme kararlardan ÖNCE yapılır — yoksa tur, sürücünün
   // sıfırladığı değeri "mevcut" sanıp yanlış hesaplar.
   const woke = wakeGap(S.lastAct, tickAt, TICK_MS);
+  if (woke) warmthRecoveryPending = true;
   S.lastAct = tickAt;
   syncCamState(tickAt);
   const paused = isPaused();
@@ -2524,6 +2545,16 @@ async function runTick(reason: TickReason): Promise<void> {
           floor,
         });
         if (lowPower) next = Math.round(current + (next - current) / 2);
+        // 00:00–01:30 dışında otomatik %0 yasaktır. Tur başında pencere
+        // açıkken (01:30) yazım anında kapanmış olabilir: otomatik 0
+        // yazımından hemen önce GERÇEK saati yeniden doğrula.
+        if (Math.round(next) === 0) {
+          const w = new Date();
+          if (sleepCapFor(0, w.getHours(), w.getMinutes()) > 0) {
+            next = 1;
+            log("saat 01:30'u geçti — otomatik %0 yazılmadı", "warn");
+          }
+        }
         if (next !== current) {
           try {
             const verified = await invoke<number>("brightness_set", { value: Math.round(next) });
@@ -2601,16 +2632,23 @@ async function runTick(reason: TickReason): Promise<void> {
     );
 
     // Otomatik kipte sıcak ton her turda saate göre yeniden hesaplanır.
-    // Diğer kiplerde tıklanınca/yanıkken değişir; kimlik rampaya sürekli
-    // yazmamak için ("off") burada dokunulmaz.
-    if (S.warmMode === "auto") {
-      // Uykudan dönüşte sürücü rampası sıfırlanmış olabilir: otomatik kipte
-      // güvenli noktaya gelindiği için bu tur hız sınırını atla.
-      await applyWarmth(woke);
-    } else if (woke && S.warmMode === "fixed") {
-      // Sabit sıcak ton açık niyettir; yalnız kilit/dondurma kapılarından
-      // geçtikten sonra kurtarılır.
-      await applyWarmth(true);
+    // Sabit/kapalı kip yalnız kullanıcı eylemi ya da tek atımlık kurtarma
+    // (açılış/uyanış) ile yazılır — periyodik yeniden yazma yok.
+    if (S.warmMode === "off") {
+      // "Kapalı" açık niyettir: periyodik yazma yok. Tek atımlık kurtarma
+      // yalnız açılış/uyanışta sürücüde kalmış rampayı nötre döndürür.
+      if (warmthRecoveryPending || woke) await applyWarmth(true);
+      warmthRecoveryPending = false;
+    } else if (S.warmMode === "auto") {
+      // Uykudan dönüş/açılış kurtarması hız sınırını atlar; auto zaten her
+      // turda hesapladığı için bayrak başarısız olsa da tüketilir.
+      await applyWarmth(warmthRecoveryPending || woke);
+      warmthRecoveryPending = false;
+    } else if (warmthRecoveryPending || woke) {
+      // Sabit kip: kurtarma başarısızsa bayrak kalır, sonraki güvenli turda
+      // yeniden denenir; başarılıysa bir kez yazılıp tüketilir.
+      const ok = await applyWarmth(true);
+      if (ok) warmthRecoveryPending = false;
     }
 
     S.desiredBase = desired;
@@ -2734,9 +2772,11 @@ export async function tickBreak(): Promise<void> {
     invoke<number>("idle_seconds").catch(() => 0),
     foregroundExe(),
   ]);
-  // I/O beklerken kullanıcı duraklattı/kilitledi ya da uyarı zaten çıktı.
+  // I/O beklerken kullanıcı duraklattı/kilitledi, uyarı zaten çıktı ya da
+  // döngü sıfırlandı (ack/snooze). Süresi geçmiş "borç" uyarısı patlamasın.
   if (!S.breakEnabled || (S.breakState as BreakState) === "alerting") return;
   if (S.locked || isPaused()) return;
+  if (Date.now() < S.breakDueAt) return;
   if (breakInhibited(idleSec, isLockApp(exe))) {
     resetBreak(BREAK_MS);
     return;

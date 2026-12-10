@@ -240,7 +240,11 @@ test("idleDim kademeli esikler ve taban 20", () => {
   assert.equal(idleDim(80, 99999), 55);
   // Taban: 20'nin altina inmez (okunabilirlik).
   assert.equal(idleDim(25, 3600), 20);
-  assert.equal(idleDim(10, 3600), 20);
+  // Açık tavan 20'nin altındaysa boşta YÜKSELTİLMEZ: kullanıcı niyeti korunur.
+  assert.equal(idleDim(10, 3600), 10);
+  assert.equal(idleDim(15, 1800), 15);
+  assert.equal(idleDim(5, 1799), 5);
+  assert.equal(idleDim(0, 99999), 0, "gece tavanı 0 boşta aydınlatılmaz");
   // Bozuk girdi: base aynen doner (ekrani karartma riski yok).
   assert.equal(idleDim(80, Number.NaN), 80);
 });

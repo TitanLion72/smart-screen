@@ -614,7 +614,9 @@ window.addEventListener("DOMContentLoaded", () => {
   // ---------- açılış sırası ----------
   void O.loadAudit();
   void O.showCalibration();
-  void O.applyWarmth();
+  // Otomatik sıcak ton açılışta BURADA yazılmaz: ilk güvenli tur (tick) tek
+  // atımlık kurtarmayı uygular. Böylece açılışta kayıtlı duraklatma/kilit
+  // varken gamma/DDC'ye dokunulmaz. Elle sıcak ton kontrolleri korunur.
   void O.initMonitors().then(() => {
     void O.refreshMonitorList();
   });

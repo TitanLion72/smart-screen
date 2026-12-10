@@ -330,8 +330,12 @@ export function warmthToKelvin(warmth: number): number {
  */
 export function idleDim(base: number, idleSeconds: number): number {
   if (!Number.isFinite(base) || !Number.isFinite(idleSeconds)) return base;
+  const b = Math.max(0, Math.min(100, Math.round(base)));
   const cut = idleSeconds < 600 ? 0 : idleSeconds < 1800 ? 15 : 25;
-  return Math.max(20, Math.min(100, Math.round(base - cut)));
+  // 20 tabanı yalnız okunabilirlik içindir; kullanıcı tavanı 0/düşük pozitif
+  // yaptıysa boşta bunu **yükseltmez**. Aksi halde gece tavanı 0 iken boşta
+  // 20'ye çıkıp açık niyeti ezip ekranı aydınlatıyordu.
+  return Math.min(b, Math.max(20, b - cut));
 }
 
 /** 20-20-20 uyarısını bastıran boşta süresi (10 dk). */
