@@ -21,12 +21,12 @@ import { sendNotification } from "@tauri-apps/plugin-notification";
 import { MODE_LABEL, SOURCE_LABEL } from "./catalog";
 import type { Mode, Source } from "./catalog";
 import {
-  autoPaletteDue,
   batteryPlan,
   boostEligible,
   boostRestoreAllowed,
   boostRestoreTarget,
   boostStartAllowed,
+  breakInhibited,
   credibleBrightness,
   extendRespect,
   finalTarget,
@@ -41,10 +41,13 @@ import {
   learnDelta,
   lightKey,
   medianTone,
+  parseSleepCap,
+  pauseActive,
   rampSteps,
   sampleAge,
   shouldSample,
   skipReason,
+  sleepCapFor,
   themeGate,
   wakeGap,
   warmthToKelvin,
@@ -56,13 +59,16 @@ import type { VoiceEvent, VoiceKind } from "./voice";
 import {
   FREE_MAX_PROFILES,
   MAX_PROFILES,
+  clearStoredPause,
   createProfile,
   duplicateProfile,
   getSetting,
   loadActiveId,
   loadProfiles,
+  readPause,
   restoreSeedProfiles,
   saveActiveId,
+  savePause,
   saveProfiles,
   setSetting,
   upsertProfile,
@@ -342,10 +348,6 @@ export interface AppState {
   boostExe: string | null;
   /** Kilit/duraklatma/dondurma yüzünden geri dönüş ertelendi mi? */
   boostRestorePending: boolean;
-  /** v2.9: "Günün rengi" — saate göre otomatik palet. */
-  autoPalette: boolean;
-  /** Elle palet seçiminin zamanı (10 dk dwell penceresi). */
-  lastManualPaletteAt: number;
   /** v2.10: son sistem tanılaması (Ayarlar → Kontrol). null = hiç koşmadı. */
   diag: DiagReport | null;
   audits: AuditReport[];
@@ -415,6 +417,7 @@ function splitList(s: string): string[] {
 }
 
 const initialProfiles = loadProfiles();
+const initialPause = readPause(Date.now());
 const initialActive = ((): string => {
   const saved = loadActiveId();
   if (saved && initialProfiles.some((p) => p.id === saved)) return saved;
@@ -427,8 +430,8 @@ export const S: AppState = {
   mode: getSetting("mode", "auto") as Mode,
   source: getSetting("source", "auto") as Source,
   locked: getSetting("locked", "0") === "1",
-  pauseUntil: null,
-  pauseKind: null,
+  pauseUntil: initialPause.until,
+  pauseKind: initialPause.kind,
   autoLockExe: null,
   offset: Math.round(Number(getSetting("brightOffset", "0")) || 0),
   breakEnabled: getSetting("breakEnabled", "1") === "1",
@@ -437,7 +440,9 @@ export const S: AppState = {
   breakVisible: false,
   sleepStart: loadNumber("sleepStart", 1),
   sleepEnd: loadNumber("sleepEnd", 7),
-  sleepCap: loadNumber("sleepCap", 15),
+  // Boş/bozuk eski kayıt 15'e düşer; açıkça yazılmış 0 korunur (pencere dışı
+  // yazımda `sleepCapFor` 0'ı 1'e çeker).
+  sleepCap: parseSleepCap(getSetting("sleepCap", ""), null),
   blockItems: splitList(getSetting("blocklist", DEFAULT_BLOCKLIST)),
   allowItems: splitList(getSetting("allowlist", DEFAULT_ALLOWLIST)),
   warmMode: loadWarmMode(),
@@ -490,9 +495,6 @@ export const S: AppState = {
   lastWrittenBrightness: null,
   boostExe: null,
   boostRestorePending: false,
-  // v3.1: varsayılan AÇIK. Kullanıcı kapattıysa "0" kalır (ayar korunur).
-  autoPalette: getSetting("autoPalette", "1") === "1",
-  lastManualPaletteAt: 0,
   diag: null,
   audits: [],
   auditGate: getSetting("auditGate", "1") === "1",
@@ -594,7 +596,7 @@ function scheduleStateEmit(): void {
       licensed: S.licensePro,
       hdr: S.hdrOn,
       locked: S.locked,
-      dayOff: S.pauseKind === "day" && S.pauseUntil !== null,
+      dayOff: S.pauseKind === "day" && pauseActive(S.pauseUntil, Date.now()),
       // v3.4/C2: tepsi menüsündeki sarılaştırma işaretleri bu alanlardan
       // beslenir. Alan yoksa tepsi işarete dokunmaz — yalan söylemesin.
       warmMode: S.warmMode,
@@ -709,10 +711,11 @@ export async function foregroundExe(): Promise<string | null> {
 
 export function isPaused(): boolean {
   if (S.pauseUntil === null) return false;
-  if (Date.now() >= S.pauseUntil) {
-    // Süre dolduysa duraklatma kendiliğinden biter.
+  if (!pauseActive(S.pauseUntil, Date.now())) {
+    // Süre dolduysa duraklatma kendiliğinden biter ve kalıcı kayıt temizlenir.
     S.pauseUntil = null;
     S.pauseKind = null;
+    clearStoredPause();
     render();
     return false;
   }
@@ -738,16 +741,19 @@ export function pauseRemainingText(): string {
  * iptal ETMEZ — ikisi ayrı durumlardır, yalnız kendi durumunu değiştirir.
  */
 export function togglePauseHour(): void {
-  if (S.pauseKind === "day" && S.pauseUntil !== null && Date.now() < S.pauseUntil) {
+  const now = Date.now();
+  if (S.pauseKind === "day" && pauseActive(S.pauseUntil, now)) {
     log("bugün kapatma etkin — saatlik duraklatma yok sayıldı", "warn");
     return;
   }
-  if (S.pauseKind === "hour" && S.pauseUntil !== null) {
+  if (S.pauseKind === "hour" && pauseActive(S.pauseUntil, now)) {
     clearPause("duraklatma bitti");
     return;
   }
-  S.pauseUntil = Date.now() + HOUR_MS;
+  const until = now + HOUR_MS;
+  S.pauseUntil = until;
   S.pauseKind = "hour";
+  savePause("hour", until);
   log("1 saat duraklatıldı", "warn");
   // v2.8: duraklatma sessiz kalmasın — kullanıcı "neden dokunmuyor" diye
   // bakıyor. Geri alma düğmeli toast: tek tıkla geri dönüş.
@@ -763,11 +769,12 @@ export function togglePauseHour(): void {
  * iptal ETMEZ; kendi durumunu değiştirir.
  */
 export function toggleDayOff(): void {
-  if (S.pauseKind === "hour" && S.pauseUntil !== null && Date.now() < S.pauseUntil) {
+  const nowMs = Date.now();
+  if (S.pauseKind === "hour" && pauseActive(S.pauseUntil, nowMs)) {
     log("saatlik duraklatma etkin — bugün kapatma yok sayıldı", "warn");
     return;
   }
-  if (S.pauseKind === "day" && S.pauseUntil !== null) {
+  if (S.pauseKind === "day" && pauseActive(S.pauseUntil, nowMs)) {
     clearPause("bugün kapatma iptal edildi");
     return;
   }
@@ -775,6 +782,7 @@ export function toggleDayOff(): void {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
   S.pauseUntil = midnight.getTime();
   S.pauseKind = "day";
+  savePause("day", S.pauseUntil);
   log("bugün kapatıldı — gece yarısına kadar dokunulmayacak", "warn");
   toast.action("Bugün için otomatik ayar kapalı", {
     detail: "Gece yarısına kadar dokunulmaz.",
@@ -790,15 +798,16 @@ export function toggleDayOff(): void {
  */
 export function pauseFor(minutes: number): void {
   const mins = Math.max(1, Math.round(minutes));
-  S.pauseUntil = Date.now() + mins * 60_000;
+  const until = Date.now() + mins * 60_000;
+  S.pauseUntil = until;
   S.pauseKind = "hour";
-  setSetting("pauseUntil", String(S.pauseUntil));
+  savePause("hour", until);
   log(`${mins} dk duraklatıldı`, "warn");
   toast.action(`Otomatik ayar ${mins} dk duraklatıldı`, {
     action: { label: "Geri al", onAct: () => resume() },
   });
-  // Kullanıcı duraklattı: hız sınırını atla, ekran hemen dursun.
-  void applyWarmth(true);
+  // Donanım yazımı burada yok: duraklatma "dokunma" demektir. Sıcak ton
+  // kurtarma/yenileme bir sonraki güvenli turda yapılır.
   render();
 }
 
@@ -806,15 +815,16 @@ export function pauseFor(minutes: number): void {
 export function resume(): void {
   S.pauseKind = null;
   S.pauseUntil = null;
-  setSetting("pauseUntil", "");
+  clearStoredPause();
   log("duraklatma iptal edildi — otomatik ayar devam ediyor", "ok");
-  void applyWarmth(true);
+  // Pause kalkınca sıcak ton/parlaklık bir sonraki güvenli turda geri gelir.
   render();
 }
 
 export function clearPause(note: string): void {
   S.pauseUntil = null;
   S.pauseKind = null;
+  clearStoredPause();
   log(note, "ok");
   render();
 }
@@ -1339,81 +1349,6 @@ export function setGameBright(v: boolean): void {
   render();
 }
 
-/**
- * v2.9: "Günün rengi" — saate göre otomatik palet.
- *
- * Neden: 12 palet var ama çoğu kullanıcı birini seçip bırakıyor. Gündüz
- * aydınlık, akşam sıcak, gece derin palet göz konforu için gerçek fark
- * yaratıyor (uygulamanın varlık nedeni bu).
- *
- * Kurallar:
- * - Kapalıyken hiçbir şey yapılmaz (kullanıcı seçimi kutsal).
- * - Elle palet seçimi 10 dk "dokunma" penceresi açar (dwell) — kullanıcı
- *   bir renk seçtiğinde hemen geri çevrilmez.
- * - Yalnız `autoPalette` açıkken, yarım saatte bir, saat dilimine göre.
- *
- * v2.11: dwell kararı `engine.autoPaletteDue` içine taşındı (saf fonksiyon,
- * `npm test` ile doğrulanıyor) — burada yalnız zaman/palet girdisi toplanır.
- */
-
-/** Palet seçimi motorda (`engine.paletteForHour`) — buradan yalnız yeniden dışa
- *  aktarılır; böylece panels ve testler aynı kaynağı kullanır. */
-import { paletteForHour, palettePhaseLabel } from "./engine";
-export { paletteForHour, palettePhaseLabel };
-
-export function setAutoPalette(v: boolean): void {
-  S.autoPalette = v;
-  setSetting("autoPalette", v ? "1" : "0");
-  if (v) {
-    // Açılır açılmaz uygula (kullanıcı sonucu hemen görsün).
-    S.lastManualPaletteAt = 0;
-    applyAutoPalette(true);
-    toast.ok("Günün rengi açıldı", { detail: "Saat dilimine göre palet kendisi seçilir." });
-  } else {
-    toast.info("Günün rengi kapalı", { detail: "Renk seçimin sabit kalır." });
-  }
-  log(v ? "günün rengi açıldı" : "günün rengi kapatıldı", "ok");
-  render();
-}
-
-/**
- * Saat dilimine göre paleti uygular. `force` yoksa dwell ve tekrar
- * denetimi yapılır (her turda yazmaz). Karar `engine.autoPaletteDue` —
- * v2.11'de test edilebilir olması için dışarı alındı.
- */
-export function applyAutoPalette(force = false): void {
-  if (!S.autoPalette) return;
-  const want = paletteForHour(new Date().getHours());
-  const current = document.documentElement.dataset.theme ?? "obsidyen";
-  if (
-    !force &&
-    !autoPaletteDue({
-      auto: true,
-      now: Date.now(),
-      lastManualAt: S.lastManualPaletteAt,
-      current,
-      want,
-    })
-  ) {
-    return;
-  }
-  if (want === current) return;
-  // Palet değişimi JS'te (panels) yapılır; döngüsel bağımlılık olmasın diye
-  // callback ile: orchestr → panels yönü yok, main kablolar.
-  autoPaletteApply?.(want);
-}
-
-/** main.ts kablolar: orchestr'ın palet yazma yolunu tersine çevirmeden. */
-let autoPaletteApply: ((id: string) => void) | null = null;
-export function bindAutoPalette(fn: (id: string) => void): void {
-  autoPaletteApply = fn;
-}
-
-/** Elle palet seçildi: 10 dk dokunma penceresi. */
-export function noteManualPalette(): void {
-  S.lastManualPaletteAt = Date.now();
-}
-
 export async function updateRisk(name: string, themeMode: string | null): Promise<void> {
   const rep = findAudit(name, themeMode);
   const risky = rep ? rep.verdict === "FAIL" : isRiskyName(name);
@@ -1539,9 +1474,12 @@ function inSleepWindow(hour: number): boolean {
 // duzeltme v2.2 (madde 3): gece tavanı (üst sınır) — istenen değer gece
 // penceresinde bu sayının ÜSTÜNE çıkmaz. Okuma kipi de tavan koyar; ikisi
 // birlikteyse düşük olan geçerlidir.
-function comfortCap(hour: number): number | null {
+function comfortCap(hour: number, minute: number): number | null {
   const caps: number[] = [];
-  if (inSleepWindow(hour)) caps.push(S.sleepCap);
+  if (inSleepWindow(hour)) {
+    // 0 yalnız 00:00–01:30'da yazılabilir; dışında gerçek sonuç 1'e çekilir.
+    caps.push(sleepCapFor(S.sleepCap, hour, minute));
+  }
   if (S.readingMode) caps.push(45);
   return caps.length > 0 ? Math.min(...caps) : null;
 }
@@ -1873,7 +1811,7 @@ function boostGate(exe: string | null): boolean {
     frontIsGenuineMedia: isGenuineMediaApp(exe ?? ""),
     locked: S.locked || isLockApp(exe),
     paused: isPaused(),
-    dayOff: S.pauseKind === "day" && S.pauseUntil !== null && Date.now() < S.pauseUntil,
+    dayOff: S.pauseKind === "day" && pauseActive(S.pauseUntil, Date.now()),
     // Dış müdahale saygı penceresi "dokunma" politikasıdır. Ayrı bir
     // DND/Focus Assist sinyali bu sürümde yok; uydurulmuş bir kapı eklenmedi.
     doNotTouch: Date.now() < S.respectUntil,
@@ -2147,12 +2085,11 @@ async function runTick(reason: TickReason): Promise<void> {
   syncCamState(tickAt);
   const paused = isPaused();
   if (woke) {
-    log("sistem uykudan döndü — monitörler ve sarılık yeniden yükleniyor", "ok");
+    log("sistem uykudan döndü — monitörler yeniden yükleniyor", "ok");
     void voiceEvent("wake");
     await refreshMonitorList();
-    // Sarılık sıfırlanmış olabilir; kuvvetle yeniden yaz (hız sınırını atla).
-    // Duraklatılmış/kilitli explicit measure dahil kilitli sırada donanım yazılmaz.
-    if (!paused && !S.locked) await applyWarmth(true);
+    // Sarılık sıfırlanmış olabilir; kuvvetli yazım kararlardan sonra, gerçek
+    // kilit/dondurma kapıları geçildikten sonra yapılır (aşağıda `woke`).
     // Kamera önbelleği saatler öncesine ait: bir sonraki ölçüm taze olsun.
     S.lastCam = null;
     S.camFresh = false;
@@ -2440,7 +2377,7 @@ async function runTick(reason: TickReason): Promise<void> {
     // Nihai hedef: taban + delta + ofset; gece/okuma tavanı ve okunaksız
     // kombinasyon kapısı motor kurallarıyla (engine.ts).
     const floorRaw = await invoke<number>("brightness_floor", { hour, minute }).catch(() => 0);
-    const cap = comfortCap(hour);
+    const cap = comfortCap(hour, minute);
     // Alt sınır tavana göre kırpılır: Rust da aynı değeri almalı, yoksa
     // `next_brightness` hedefi yeniden 25'e çekip gece tavanını iptal ediyordu
     // (v3.0.2: kullanıcı 15 yazsa da ekran 25'te kalıyordu).
@@ -2667,7 +2604,13 @@ async function runTick(reason: TickReason): Promise<void> {
     // Diğer kiplerde tıklanınca/yanıkken değişir; kimlik rampaya sürekli
     // yazmamak için ("off") burada dokunulmaz.
     if (S.warmMode === "auto") {
-      await applyWarmth();
+      // Uykudan dönüşte sürücü rampası sıfırlanmış olabilir: otomatik kipte
+      // güvenli noktaya gelindiği için bu tur hız sınırını atla.
+      await applyWarmth(woke);
+    } else if (woke && S.warmMode === "fixed") {
+      // Sabit sıcak ton açık niyettir; yalnız kilit/dondurma kapılarından
+      // geçtikten sonra kurtarılır.
+      await applyWarmth(true);
     }
 
     S.desiredBase = desired;
@@ -2773,12 +2716,31 @@ export function setBreakEnabled(v: boolean): void {
   }
 }
 
-export function tickBreak(): void {
+/**
+ * 20-20-20 turu.
+ *
+ * Kullanıcı boştaysa (ekrandan uzak) ya da oturum kilitliyse uyarı basılmaz;
+ * ayrıca süresi geçmiş "borç" uyarısı kullanıcı geri döner dönmez patlamasın
+ * diye döngü yeniden başlatılır. Kilit sinyali ön plan `lockapp.exe` yedeğidir;
+ * WTS oturum ayrımı gerektiren gerçek bir API burada uydurulmaz.
+ */
+export async function tickBreak(): Promise<void> {
   if (!S.breakEnabled || S.breakState === "alerting") return;
   if (S.locked || isPaused()) return;
   if (Date.now() < S.breakDueAt) return;
   const h = new Date().getHours();
   if (h >= 0 && h < 7) return;
+  const [idleSec, exe] = await Promise.all([
+    invoke<number>("idle_seconds").catch(() => 0),
+    foregroundExe(),
+  ]);
+  // I/O beklerken kullanıcı duraklattı/kilitledi ya da uyarı zaten çıktı.
+  if (!S.breakEnabled || (S.breakState as BreakState) === "alerting") return;
+  if (S.locked || isPaused()) return;
+  if (breakInhibited(idleSec, isLockApp(exe))) {
+    resetBreak(BREAK_MS);
+    return;
+  }
   S.breakState = "alerting";
   S.breakVisible = true;
   render();
@@ -3234,11 +3196,21 @@ export function restoreDefaultLists(): void {
   render();
 }
 
-export function setSleep(key: "sleepStart" | "sleepEnd" | "sleepCap", value: number): void {
-  const v = Number.isFinite(value) ? Math.round(value) : 0;
-  if (key === "sleepStart") S.sleepStart = v;
-  else if (key === "sleepEnd") S.sleepEnd = v;
-  else S.sleepCap = v;
+export function setSleep(
+  key: "sleepStart" | "sleepEnd" | "sleepCap",
+  value: number | string,
+): void {
+  let v: number;
+  if (key === "sleepCap") {
+    // Alan temizlenirse/bozulursa geçerli tavan korunur (varsayılan 15).
+    v = parseSleepCap(String(value ?? ""), S.sleepCap);
+    S.sleepCap = v;
+  } else {
+    const n = typeof value === "string" ? Number(value.trim()) : value;
+    v = Number.isFinite(n) ? Math.round(n) : 0;
+    if (key === "sleepStart") S.sleepStart = v;
+    else S.sleepEnd = v;
+  }
   setSetting(key, String(v));
   log("gece saatleri kaydedildi");
   // duzeltme v2.2 (D): gece koruması kaydı artık toast ile de görünür.

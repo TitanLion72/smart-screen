@@ -482,8 +482,9 @@ window.addEventListener("DOMContentLoaded", () => {
     ["sleep-cap", "sleepCap"],
   ] as const) {
     inputEl(id).addEventListener("change", (e) => {
-      const v = Number((e.target as HTMLInputElement).value) || 0;
-      O.setSleep(key, v);
+      // Boş geçersiz girişte tavan/saat uydurma: orchestr'ın güvenli ayrıştırıcısı
+      // (sleepCap için önceki geçerli değer, yoksa 15) karar verir.
+      O.setSleep(key, (e.target as HTMLInputElement).value);
     });
   }
 
@@ -624,16 +625,13 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
   // ---------- zamanlayıcılar ----------
-  // v2.9: bağlama yukarıda (boot başında) yapıldı; burada yalnız saat
-  // dilimi tazelemesi var.
-  window.setInterval(() => {
-    O.applyAutoPalette();
-  }, CLOCK_MS);
+  // Çalışma anında otomatik palet turu YOK (v5.1/U2): tema yalnız kullanıcı
+  // seçimi/karar motoruyla değişir. Eski `ss:autoPalette` anahtarı inert kalır.
   // v3.3: uygulama temaları yalnız karar modu DEĞİŞTİĞİNDE uygulanır
   // (her turda değil) — döngü `orchestr`'de değil, bu hafif nabızda.
   window.setInterval(() => P.syncAppThemes(), CLOCK_MS);
   window.setInterval(() => {
-    O.tickBreak();
+    void O.tickBreak();
     void O.refreshMonitorList();
     void O.tick("tur");
   }, WATCH_MS);

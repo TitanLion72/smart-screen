@@ -7,19 +7,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  AUTO_PALETTE_DWELL_MS,
   EXTERNAL_DELTA,
   LEARN_DELTA_MAX,
   MEASURE_GAP_MS,
   RESPECT_MS,
   THEME_DWELL_MS,
   applyLearnDelta,
-  autoPaletteDue,
   batteryPlan,
   boostEligible,
   boostRestoreAllowed,
   boostRestoreTarget,
   boostStartAllowed,
+  breakInhibited,
   credibleBrightness,
   extendRespect,
   finalTarget,
@@ -32,6 +31,8 @@ import {
   isMediaApp,
   paletteForHour,
   palettePhaseLabel,
+  parseSleepCap,
+  pauseActive,
   isNewMeasurement,
   learnAllowed,
   learnDelta,
@@ -41,6 +42,7 @@ import {
   sampleAge,
   shouldSample,
   skipReason,
+  sleepCapFor,
   themeGate,
   wakeGap,
   warmthToKelvin,
@@ -172,25 +174,6 @@ test("ısınma şiddeti monitör Kelvin'ine doğrusal eşlenir", () => {
   for (let w = 0; w <= 100; w++) assert.equal(warmthToKelvin(w) % 100, 0);
 });
 
-test("günün rengi: kapalı, dwell ve aynı palet korunur", () => {
-  const base = { now: NOW, lastManualAt: NOW - AUTO_PALETTE_DWELL_MS, current: "kagit", want: "gece" };
-  // Anahtar kapalı → hiç dokunulmaz (kullanıcı seçimi kutsal).
-  assert.equal(autoPaletteDue({ ...base, auto: false }), false);
-  // Elle seçimden 1 ms önce: dwell sürüyor.
-  assert.equal(
-    autoPaletteDue({ ...base, auto: true, lastManualAt: NOW - AUTO_PALETTE_DWELL_MS + 1 }),
-    false,
-  );
-  // Tam sınırda uygulanır.
-  assert.equal(autoPaletteDue({ ...base, auto: true }), true);
-  // Palet zaten istenen renkse DOM'a boşuna yazılmaz.
-  assert.equal(autoPaletteDue({ ...base, auto: true, want: "kagit" }), false);
-  // Saat geri alındı (negatif fark): palet zıplamasın.
-  assert.equal(autoPaletteDue({ ...base, auto: true, lastManualAt: NOW + 60_000 }), false);
-  // Hiç elle seçim yapılmadıysa (0) hemen uygulanır.
-  assert.equal(autoPaletteDue({ ...base, auto: true, lastManualAt: 0 }), true);
-});
-
 test("isIntentTheme: bağlı profil tema değişimini dwell'e takmaz", () => {
   // Otomatik tur: niyet yok, 10 dk + 3 tur kuralı işler.
   assert.equal(isIntentTheme({ reason: "tick", bound: false }), false);
@@ -260,6 +243,49 @@ test("idleDim kademeli esikler ve taban 20", () => {
   assert.equal(idleDim(10, 3600), 20);
   // Bozuk girdi: base aynen doner (ekrani karartma riski yok).
   assert.equal(idleDim(80, Number.NaN), 80);
+});
+
+test("parseSleepCap boş/geçersizde geçerli önceki değeri, yoksa 15'i korur", () => {
+  assert.equal(parseSleepCap("", null), 15);
+  assert.equal(parseSleepCap("abc", 30), 30);
+  assert.equal(parseSleepCap("", 30), 30);
+  // Elle yazılan 0 geçerlidir (gece penceresinde kullanılır).
+  assert.equal(parseSleepCap("0", 30), 0);
+  assert.equal(parseSleepCap("20", null), 20);
+  // Geçersiz önceki de varsayılana düşer.
+  assert.equal(parseSleepCap("abc", Number.NaN), 15);
+  assert.equal(parseSleepCap("-5", 12), 12);
+});
+
+test("sleepCapFor: 00:00–01:30 içinde 0 korunur, dışında yazılan hedef >0", () => {
+  assert.equal(sleepCapFor(0, 12, 0), 1);
+  assert.equal(sleepCapFor(0, 0, 0), 0);
+  assert.equal(sleepCapFor(0, 1, 30), 0);
+  assert.equal(sleepCapFor(0, 1, 31), 1);
+  assert.equal(sleepCapFor(5, 12, 0), 5);
+  assert.equal(sleepCapFor(20, 12, 0), 20);
+  // Bozuk tavan 0'ı dışarıda yazdırmaz; varsayılan 15'e düşer.
+  assert.equal(sleepCapFor(Number.NaN, 12, 0), 15);
+  // Saat/dakika bozuk olsa bile 0 dışarıda 1'e çekilir.
+  assert.equal(sleepCapFor(0, Number.NaN, 0), 1);
+});
+
+test("breakInhibited boşta veya kilitliyken molayı engeller", () => {
+  assert.equal(breakInhibited(600, false), true);
+  assert.equal(breakInhibited(0, true), true);
+  assert.equal(breakInhibited(0, false), false);
+  assert.equal(breakInhibited(599, false), false);
+  assert.equal(breakInhibited(120, false, 120), true);
+  assert.equal(breakInhibited(Number.NaN, false), false);
+});
+
+test("pauseActive yalnız gelecekteki geçerli bitişi etkin sayar", () => {
+  assert.equal(pauseActive(NOW + 1000, NOW), true);
+  assert.equal(pauseActive(NOW, NOW), false);
+  assert.equal(pauseActive(NOW - 1000, NOW), false);
+  assert.equal(pauseActive(null, NOW), false);
+  assert.equal(pauseActive(Number.NaN, NOW), false);
+  assert.equal(pauseActive(Number.POSITIVE_INFINITY, NOW), false);
 });
 
 test("batteryPlan esikleri", () => {

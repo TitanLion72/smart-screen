@@ -11,7 +11,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { MAX_PROFILES, restoreSeedProfiles, seedProfiles, type Profile } from "./store.ts";
+import {
+  MAX_PROFILES,
+  clearStoredPause,
+  readPause,
+  restoreSeedProfiles,
+  savePause,
+  seedProfiles,
+  type Profile,
+} from "./store.ts";
+
+// Node'da localStorage yok: store'un kalıcı pause yolu gerçek bir Map üzerinde
+// sınanır (silme/expiry temizliği dahil).
+const mem = new Map<string, string>();
+(globalThis as typeof globalThis & { localStorage: Storage }).localStorage = {
+  get length() {
+    return mem.size;
+  },
+  clear: () => mem.clear(),
+  getItem: (key: string) => mem.get(key) ?? null,
+  key: (index: number) => Array.from(mem.keys())[index] ?? null,
+  removeItem: (key: string) => {
+    mem.delete(key);
+  },
+  setItem: (key: string, value: string) => {
+    mem.set(key, String(value));
+  },
+} as Storage;
+
+const NOW = 1_800_000_000_000;
 
 const make = (patch: Partial<Profile> = {}): Profile => ({
   id: "p1",
@@ -88,4 +116,41 @@ test("girdi dizisi mutasyona uğramaz", () => {
   const snapshot = JSON.stringify(input);
   restoreSeedProfiles(input);
   assert.equal(JSON.stringify(input), snapshot, "çağıranın dizisi değişmemeli");
+});
+
+// ---------- pause kalıcılığı ----------
+
+test("pause alanları yazılır ve yeniden okunur", () => {
+  clearStoredPause();
+  const until = NOW + 30 * 60_000;
+  savePause("hour", until);
+  assert.deepEqual(readPause(NOW), { until, kind: "hour" });
+  savePause("day", until);
+  assert.deepEqual(readPause(NOW), { until, kind: "day" });
+});
+
+test("süresi geçmiş pause none'a temizlenir", () => {
+  savePause("hour", NOW - 1);
+  assert.deepEqual(readPause(NOW), { until: null, kind: null });
+  assert.equal(localStorage.getItem("ss:pauseUntil"), "");
+  assert.equal(localStorage.getItem("ss:pauseKind"), "");
+});
+
+test("legacy ss:pauseUntil yalnız bitiş taşıyorsa saatlik sayılır", () => {
+  localStorage.removeItem("ss:pauseKind");
+  localStorage.setItem("ss:pauseUntil", String(NOW + 60_000));
+  assert.deepEqual(readPause(NOW), { until: NOW + 60_000, kind: "hour" });
+});
+
+test("bozuk/import pause verisi yok sayılır ve temizlenir", () => {
+  localStorage.setItem("ss:pauseUntil", "yarın");
+  localStorage.setItem("ss:pauseKind", "day");
+  assert.deepEqual(readPause(NOW), { until: null, kind: null });
+  assert.equal(localStorage.getItem("ss:pauseUntil"), "");
+  assert.equal(localStorage.getItem("ss:pauseKind"), "");
+
+  // Geçerli bitiş + tanınmayan tür: eski kayıt gibi saatlik kabul edilir.
+  localStorage.setItem("ss:pauseUntil", String(NOW + 60_000));
+  localStorage.setItem("ss:pauseKind", "belirsiz");
+  assert.deepEqual(readPause(NOW), { until: NOW + 60_000, kind: "hour" });
 });

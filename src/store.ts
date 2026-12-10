@@ -21,6 +21,8 @@ export const MAX_PROFILES = 6;
 /** Ücretsiz sürümde profil üst sınırı (Pro kapısı): mevcut kayıtlar silinmez. */
 export const FREE_MAX_PROFILES = 3;
 
+export type PauseKind = "hour" | "day";
+
 const KEY_PROFILES = "ss:profiles";
 
 export function getSetting(key: string, fallback: string): string {
@@ -37,6 +39,49 @@ export function setSetting(key: string, value: string): void {
   } catch {
     /* storage unavailable: preferences stay in-memory */
   }
+}
+
+/**
+ * Duraklatma kalıcılığı.
+ *
+ * `ss:pauseUntil` eski sürümlerden beri yalnız bitiş anını taşıyordu; bu yüzden
+ * tür (`pauseKind`) yoksa geçerli bitiş "saatlik" sayılır. Yeni kayıtlar iki
+ * anahtarı birlikte yazar; süre dolunca/iptal edilince ikisi de temizlenir.
+ */
+export function normalizePauseUntil(raw: string): number | null {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (text === "") return null;
+  const n = Number(text);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.floor(n);
+}
+
+export function normalizePauseKind(raw: string): PauseKind | null {
+  const text = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return text === "hour" || text === "day" ? text : null;
+}
+
+export function clearStoredPause(): void {
+  setSetting("pauseUntil", "");
+  setSetting("pauseKind", "");
+}
+
+/** Açılış/import sonrası: yalnız geçerli ve süresi dolmamış duraklatma döner. */
+export function readPause(now: number): { until: number | null; kind: PauseKind | null } {
+  const until = normalizePauseUntil(getSetting("pauseUntil", ""));
+  if (until === null || until <= now) {
+    if (getSetting("pauseUntil", "") !== "" || getSetting("pauseKind", "") !== "") {
+      clearStoredPause();
+    }
+    return { until: null, kind: null };
+  }
+  // Eski kayıt yalnız `ss:pauseUntil` taşır; bozuk tür de aynı yola düşer.
+  return { until, kind: normalizePauseKind(getSetting("pauseKind", "")) ?? "hour" };
+}
+
+export function savePause(kind: PauseKind, until: number): void {
+  setSetting("pauseUntil", String(Math.floor(until)));
+  setSetting("pauseKind", kind);
 }
 
 /**

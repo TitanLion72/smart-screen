@@ -72,6 +72,15 @@ export function skipReason(p: {
 }
 
 /**
+ * Kayıtlı duraklatma hâlâ etkin mi? Saf: `Date.now()` çağırmaz, yalnız
+ * karşılaştırır. Geçersiz/bitmiş/sonsuz bitiş duraklatma sayılmaz.
+ */
+export function pauseActive(until: number | null, now: number): boolean {
+  if (until === null || !Number.isFinite(until) || !Number.isFinite(now)) return false;
+  return until > now;
+}
+
+/**
  * Dış müdahale: son yazımızdan bu yana çok kısa süre geçmişken okuma
  * yazdığımızdan `EXTERNAL_DELTA`'dan fazla sapmışsa kullanıcı ya da başka
  * bir yazılım müdahale etmiştir. O zaman 15 dk yazmayız (PLAN-v3 §4.1/5).
@@ -147,6 +156,45 @@ export function finalTarget(p: {
   t = Math.min(t, 95);
   if (p.cap === null || p.cap === undefined) t = readableTarget(t, p.mode);
   return Math.round(clamp(t, 0, 100));
+}
+
+/**
+ * Gece tavanı metnini güvenli sayıya çevirir.
+ *
+ * Boş/geçersiz girdi **önceki geçerli değeri** korur (kullanıcı alanı
+ * temizledi diye tavan sıfırlanmasın), o da yoksa varsayılan 15'tir.
+ * Açıkça yazılan `0` geçerlidir; yalnız 00:00–01:30 içinde yazılır
+ * (`sleepCapFor`). Negatif/sonsuz/NaN "geçerli" değildir.
+ */
+export function parseSleepCap(raw: string, previous: number | null): number {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (text !== "") {
+    const n = Number(text);
+    if (Number.isFinite(n) && n >= 0) return Math.min(100, Math.round(n));
+  }
+  const prev =
+    previous !== null && Number.isFinite(previous) && previous >= 0
+      ? Math.min(100, Math.round(previous))
+      : null;
+  return prev ?? 15;
+}
+
+/**
+ * Gece tavanını yazılabilir hedefe çevirir.
+ *
+ * 00:00–01:30 **dahil** gece penceresinde `0` meşrudur (ekran tamamen
+ * kısılabilir). Dışında otomatik yazımın `0` olması ekranı karartır; bu
+ * yüzden `0` gerçek bir sonuca (`1`) çekilir. Pozitif tavanlara dokunulmaz
+ * (Rust'ın parlaklık adımı aynı kalır). Bozuk tavan 15'e düşer.
+ */
+export function sleepCapFor(cap: number, hour: number, minute: number): number {
+  const c =
+    Number.isFinite(cap) && cap >= 0 ? Math.min(100, Math.round(cap)) : 15;
+  const h = Number.isFinite(hour) ? Math.floor(hour) : -1;
+  const m = Number.isFinite(minute) ? Math.floor(minute) : -1;
+  const night = h === 0 || (h === 1 && m >= 0 && m <= 30);
+  if (night) return c;
+  return c > 0 ? c : 1;
 }
 
 /**
@@ -258,37 +306,6 @@ export function isIndependentTurn(p: {
 }
 
 /**
- * "Günün rengi" palet kapısı — saate göre otomatik paletin bu turda
- * uygulanıp uygulanmayacağı (v2.11).
- *
- * Neden saf fonksiyon: `orchestr.applyAutoPalette` içinde karar gömülüydü ve
- * "kullanıcı seçtikten sonra geri çevrilmiyor" davranışı yalnız gözle
- * doğrulanabiliyordu. Dwell penceresi sessizce bozulsa hiçbir test görmezdi.
- *
- * Kurallar:
- * - Anahtar kapalıysa hiçbir şey yapılmaz (kullanıcı seçimi kutsal).
- * - Elle seçimden `AUTO_PALETTE_DWELL_MS` geçmeden değiştirilmez.
- * - Palet zaten istenen renkse yazılmaz (DOM'a boşuna dokunma).
- * - Saat geri alınmışsa (`now < lastManualAt`) fark negatif çıkar; bu da
- *   "henüz dwell dolmadı" sayılır — geri saat paleti zıplatmasın.
- */
-export const AUTO_PALETTE_DWELL_MS = 10 * 60_000;
-
-export function autoPaletteDue(p: {
-  auto: boolean;
-  now: number;
-  lastManualAt: number;
-  current: string;
-  want: string;
-}): boolean {
-  if (!p.auto) return false;
-  const elapsed = p.now - p.lastManualAt;
-  if (elapsed < 0) return false; // saat geri alındı: dwell sıfırlanmış say
-  if (elapsed < AUTO_PALETTE_DWELL_MS) return false;
-  return p.want !== p.current;
-}
-
-/**
  * Isınma şiddeti (0-100) → harici monitörün DDC/CI renk sıcaklığı (Kelvin).
  *
  * v3.0: sıcak ton iki katmanda çalışır — yazılımsal gamma (her ekran) ve
@@ -315,6 +332,27 @@ export function idleDim(base: number, idleSeconds: number): number {
   if (!Number.isFinite(base) || !Number.isFinite(idleSeconds)) return base;
   const cut = idleSeconds < 600 ? 0 : idleSeconds < 1800 ? 15 : 25;
   return Math.max(20, Math.min(100, Math.round(base - cut)));
+}
+
+/** 20-20-20 uyarısını bastıran boşta süresi (10 dk). */
+export const BREAK_IDLE_SEC = 600;
+
+/**
+ * 20-20-20 uyarısı bu turda basılmalı mı?
+ *
+ * Kullanıcı zaten ekrandan uzaktaysa (boşta) ya da oturum kilitliyse mola
+ * uyarısı anlamsız/görünmez. Kilit sinyali şimdilik ön plan `lockapp.exe`
+ * yedeğinden gelir; WTS oturum ayrımı için ayrı bir API uydurulmaz.
+ */
+export function breakInhibited(
+  idleSec: number,
+  locked: boolean,
+  idleThresholdSec: number = BREAK_IDLE_SEC,
+): boolean {
+  if (locked) return true;
+  if (!Number.isFinite(idleSec)) return false;
+  const threshold = Number.isFinite(idleThresholdSec) ? idleThresholdSec : BREAK_IDLE_SEC;
+  return idleSec >= threshold;
 }
 
 /** Pil seviyesine gore olcum araligi (sn) ve parlaklik adim kisiti. */
