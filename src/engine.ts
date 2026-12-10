@@ -401,3 +401,44 @@ export function rampSteps(from: number, to: number, maxSteps = 5): number[] {
   for (let i = 1; i <= steps; i++) out.push(Math.round(a + ((b - a) * i) / steps));
   return out;
 }
+
+// ---------- kamera tazeliği + ortak kadans (saf) ----------
+
+/** Başarısız kamera denemesinden sonra otomatik yeniden deneme payı. */
+export const CAM_FAILED_RETRY_MS = 30_000;
+
+/** Örnek `at`, `now` anında `cadenceMs` penceresinde taze mi? (`age <= cadence`). */
+export function isFresh(at: number, now: number, cadenceMs: number): boolean {
+  if (!Number.isFinite(at) || !Number.isFinite(now) || !Number.isFinite(cadenceMs)) return false;
+  return sampleAge(at, now) <= cadenceMs;
+}
+
+/** Örnek yaşı milisaniye; gelecek/negatif yaş 0'a kelepçelenir. */
+export function sampleAge(at: number, now: number): number {
+  if (!Number.isFinite(at) || !Number.isFinite(now)) return 0;
+  return Math.max(0, now - at);
+}
+
+/**
+ * Kamera denemesi şimdi yapılmalı mı?
+ *
+ * - `force`: yalnız explicit measure yolları (`manuel`/`flyout`) verir.
+ * - Otomatik akış: taze önbellek yoksa kadans dolmuşsa dener; başarısız
+ *   denemeler 30 sn içinde yeniden denenmez. Kadansın kendisi dışarıdan verilir.
+ */
+export function shouldSample(
+  force: boolean,
+  lastAt: number,
+  lastFailedAt: number,
+  now: number,
+  cadenceMs: number,
+): boolean {
+  if (force) return true;
+  const at = Number.isFinite(lastAt) ? lastAt : 0;
+  const failedAt = Number.isFinite(lastFailedAt) ? lastFailedAt : 0;
+  const invalidatedByFailure = failedAt > 0 && failedAt >= at;
+  const sampleValid = isFresh(at, now, cadenceMs) && !invalidatedByFailure;
+  if (sampleValid) return false;
+  const failedRecently = failedAt > 0 && now - failedAt < CAM_FAILED_RETRY_MS;
+  return !failedRecently;
+}

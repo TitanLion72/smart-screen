@@ -635,7 +635,7 @@ window.addEventListener("DOMContentLoaded", () => {
   window.setInterval(() => {
     O.tickBreak();
     void O.refreshMonitorList();
-    void O.tick("izle");
+    void O.tick("tur");
   }, WATCH_MS);
 
   // v3.8 yedek gözcü: kanca (watch.rs) çalışsa bile DURMAZ. Kanca sessizce

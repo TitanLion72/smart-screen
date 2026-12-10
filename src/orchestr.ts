@@ -27,6 +27,7 @@ import {
   finalTarget,
   idleDim,
   isExternalChange,
+  isFresh,
   isIndependentTurn,
   isIntentTheme,
   isMediaApp,
@@ -35,6 +36,8 @@ import {
   lightKey,
   medianTone,
   rampSteps,
+  sampleAge,
+  shouldSample,
   skipReason,
   themeGate,
   wakeGap,
@@ -182,7 +185,7 @@ export const TICK_MS = 60 * 1000;
 /** Boşta dönüş rampasının adım aralığı (5 adım ≈ 3,5 sn). */
 const IDLE_RAMP_MS = 700;
 
-const CAM_MS = 5 * 60 * 1000;
+export const AUTO_CAM_MS = 300_000;
 /** `decide_level` çıktısını doğrulamak için (Rust `Level::as_str`). */
 const LEVEL_NAMES: LightLevel[] = ["dark", "dim", "normal", "bright"];
 export const BREAK_MS = 20 * 60 * 1000;
@@ -226,6 +229,17 @@ const WARM_ANCHORS: Array<[number, number]> = [
 ];
 
 // ---------- durum ----------
+
+/** Tur nedeni. Yalnız `manuel` / `flyout` taze kamera denemesi zorlar. */
+export type TickReason =
+  | "tur"
+  | "manuel"
+  | "odak"
+  | "açılış"
+  | "flyout"
+  | "olay"
+  | "profil"
+  | "bildirim";
 
 export interface AppState {
   mode: Mode;
@@ -294,7 +308,16 @@ export interface AppState {
   lastAct: number;
   lastAppliedBright: number;
   lastMeasureAt: number | null;
+  /** Son kamera örneği. Bayat kalırsa yalnız eski veri; karara girmez. */
   lastCam: CamSample | null;
+  /** `lastCam` şu anki kamera kadansı içinde taze ve hata sonrası geçerli mi? */
+  camFresh: boolean;
+  /** Son kamera örneğinin yaşı (ms); örnek yoksa 0, negatif yaş 0'a kelepçeli. */
+  camAgeMs: number;
+  /** Son kamera denemesinin hata mesajı; son başarılı örnek silinmez. */
+  lastCamError: string | null;
+  /** Son başarısız kamera denemesinin zamanı (ms); hiç hata yoksa 0. */
+  lastCamFailedAt: number;
   undoStack: UndoEntry[];
   boundName: string | null;
   boundExe: string | null;
@@ -436,6 +459,10 @@ export const S: AppState = {
   lastAppliedBright: 0,
   lastMeasureAt: null,
   lastCam: null,
+  camFresh: false,
+  camAgeMs: 0,
+  lastCamError: null,
+  lastCamFailedAt: 0,
   undoStack: [],
   boundName: null,
   boundExe: null,
@@ -508,6 +535,7 @@ export function log(msg: string, level: Level = "info"): void {
 }
 
 function render(): void {
+  syncCamState();
   hooks.render();
   scheduleStateEmit();
 }
@@ -818,14 +846,17 @@ let warmWarned = "";
 async function autoWarmth(): Promise<number | null> {
   const now = new Date();
   try {
+    // Bayat/sahte kamera verisi sıcak tona girmez. Taze örnek yoksa backend
+    // `unknown` + `neutral` ile saat eğrisine düşer.
+    const cam = freshCam();
     const raw = await invoke<number>("warmth_auto", {
       hour: now.getHours(),
       minute: now.getMinutes(),
-      lightLevel: S.lastCam ? S.lastCam.level : "unknown",
+      lightLevel: cam ? cam.level : "unknown",
       // PLAN-v3.4/C1: sıcak ışıklı odada ekranı ayrıca sarartmak "portakal
-      // çorbası" yapar; backend tonu denge için kullanır. Kamera yoksa
-      // S.camTone varsayılan "neutral" kalır (eski davranış).
-      tone: S.camTone,
+      // çorbası" yapar; backend tonu denge için kullanır. Taze kamera yoksa
+      // nötr + unknown zaman eğrisidir.
+      tone: cam ? cam.tone : "neutral",
     });
     warmWarned = "";
     return Math.max(0, Math.min(100, Number(raw) || 0));
@@ -875,6 +906,7 @@ export async function applyMonitorColorTemp(warmth: number): Promise<void> {
 
 export async function applyWarmth(force = false): Promise<void> {
   try {
+    syncCamState();
     if (S.warmMode === "off") {
       await invoke("gamma_restore");
       S.lastWarmApplied = 0;
@@ -1089,7 +1121,8 @@ export async function pickTheme(
     // DEĞİLDİR. Öğrenilirse akşam açılan okuma profili (`ss-dusk`) sonradan
     // `pref_get` ile sahnenin `ss-night` kararını ezip kalıcı hale gelirdi.
     if (opts.learn !== false) {
-      const light = S.lastCam ? `${S.lastCam.level}/${S.lastCam.tone}` : "unknown";
+      const cam = freshCam();
+      const light = cam ? lightKey(cam.level, cam.tone) : "unknown";
       await invoke("pref_learn", { hour: new Date().getHours(), light, name, mode: themeMode });
     }
     log(`elle tema: ${name} (${themeMode})`, "ok");
@@ -1392,11 +1425,12 @@ function isRiskyName(name: string): boolean {
 export async function fixRisk(): Promise<void> {
   try {
     const now = new Date();
+    const cam = freshCam();
     const [n, m] = await invoke<[string, string]>("decide_target", {
       hour: now.getHours(),
       minute: now.getMinutes(),
       source: S.source,
-      level: S.lastCam ? S.lastCam.level : "normal",
+      level: cam ? cam.level : "normal",
     });
     await pickTheme(n, m);
     S.risk = null;
@@ -1418,15 +1452,20 @@ export async function fixRisk(): Promise<void> {
  */
 export async function learnBrightness(): Promise<void> {
   try {
+    // Öğrenilen anahtar yalnız taze ölçümle kurulur; eski seviye/ton ya da
+    // uydurma kamera verisi `pref_learn_bright`'e girmez.
+    syncCamState();
+    const cam = freshCam();
+    if (cam === null) return;
     const current = await invoke<number>("brightness_get");
     const now = new Date();
     const hour = now.getHours();
-    const light = lightKey(S.camLevel, S.camTone);
+    const light = lightKey(cam.level, cam.tone);
     const [, , base] = await invoke<[string, string, number]>("decide_target", {
       hour,
       minute: now.getMinutes(),
       source: S.source,
-      level: S.camLevel,
+      level: cam.level,
     });
     const delta = learnDelta(current, base + S.offset);
     if (delta === null) return;
@@ -1441,8 +1480,15 @@ export async function learnBrightness(): Promise<void> {
 
 export async function showCalibration(): Promise<void> {
   try {
+    syncCamState();
     const hour = new Date().getHours();
-    const light = lightKey(S.camLevel, S.camTone);
+    const cam = freshCam();
+    if (cam === null) {
+      S.calibHint = "Öğrenilen tercih: taze ışık ölçümü yok";
+      render();
+      return;
+    }
+    const light = lightKey(cam.level, cam.tone);
     const got = await invoke<[number, number, number] | null>("pref_get_bright", { hour, light });
     S.calibHint = got
       ? `Öğrenilen tercih: ${got[0] >= 0 ? "+" : ""}${got[0]} puan (${got[1]} gözlem / ${got[2]} gün)${
@@ -1474,22 +1520,66 @@ function comfortCap(hour: number): number | null {
 }
 
 /**
- * stabilite (e): kamera hatası yutulmaz — aynı hata için tek uyarı satırı
- * yazılır (tekrar spam yok), son bilinen örnek korunur.
+ * stabilite (e): kamera hatası yutulmaz. Başarısız deneme eski örneği taze
+ * saymaz; eski `lastCam` yalnız görünür eski veri kalır. Kamera uyarısı
+ * `light` dahil en fazla 10 dk'da bir satır üretir.
  */
-let camWarned = "";
+let camWarnedAt: number | null = null;
+const CAM_WARN_MS = 10 * 60_000;
+/** Kamera `camLimit` kadansı; S.camFresh sync için son hesaplanan sınır. */
+let activeCamLimitMs = AUTO_CAM_MS;
+
+function warnCam(msg: string): void {
+  const now = Date.now();
+  if (camWarnedAt !== null && now - camWarnedAt < CAM_WARN_MS) return;
+  camWarnedAt = now;
+  log("kamera okunamadı: " + msg, "warn");
+}
+
+function syncCamState(now: number = Date.now(), cadenceMs: number = activeCamLimitMs): void {
+  const at = S.lastCam?.at ?? null;
+  S.camAgeMs = at === null ? 0 : sampleAge(at, now);
+  if (at === null || !isFresh(at, now, cadenceMs)) S.camFresh = false;
+}
+
+function freshCam(now: number = Date.now()): CamSample | null {
+  if (!S.camFresh || S.lastCam === null) return null;
+  if (!isFresh(S.lastCam.at, now, activeCamLimitMs)) return null;
+  return S.lastCam;
+}
 
 /** Parlaklık yazımı sürücü tarafından reddedilirse tek uyarı (spam yok). */
 let brightWarned = "";
 
-async function cameraSample(
-  force: boolean,
-  camLimit: number,
-): Promise<CamSample | null> {
-  if (!force && S.lastCam && Date.now() - S.lastCam.at < camLimit) return S.lastCam;
+async function cameraSample(force: boolean, camLimit: number): Promise<CamSample | null> {
+  const now = Date.now();
+  const lastAt = S.lastCam?.at ?? 0;
+  activeCamLimitMs = camLimit;
+
+  // Sıradan akış paylaşılan kadansı kullanır; yalnız caller explicit measure
+  // yolları `force=true` verir. Taze önbellek `expiry` / `failed attempt`
+  // olana kadar geçerlidir. Başarısız denemeler ayrıca 30 sn korumalı.
+  if (
+    !force &&
+    S.lastCam &&
+    isFresh(lastAt, now, camLimit) &&
+    (S.camFresh || S.lastCamFailedAt < lastAt)
+  ) {
+    S.camFresh = true;
+    S.camAgeMs = sampleAge(lastAt, now);
+    S.lastCamError = null;
+    return S.lastCam;
+  }
+
+  if (!force && !shouldSample(false, lastAt, S.lastCamFailedAt, now, camLimit)) {
+    S.camFresh = false;
+    syncCamState(now, camLimit);
+    return null;
+  }
+
   try {
     const [lum, , rawLevel, rawTone] = await invoke<[number, number, string, string]>("light_sample");
-    camWarned = "";
+    if (!Number.isFinite(lum)) throw new Error("kamera ölçümü sayısal değil");
     const at = Date.now();
     // Seviye histerezi Rust'ta: esik etrafındaki ±6 gürültü sahneyi oynatmaz.
     const level = await invoke<string>("decide_level", { prev: S.camLevel, lum }).catch(
@@ -1500,15 +1590,21 @@ async function cameraSample(
     if (S.camHistory.length > 5) S.camHistory.shift();
     // Ton: son üç örneğin medyanı — tek gürültülü kare tonu çevirmez.
     S.camTone = medianTone(S.camHistory.map((h) => h.tone));
-    S.lastCam = { lum, level: S.camLevel, tone: S.camTone, at };
-    return S.lastCam;
+    const sample: CamSample = { lum, level: S.camLevel, tone: S.camTone, at };
+    S.lastCam = sample;
+    S.camFresh = true;
+    S.camAgeMs = 0;
+    S.lastCamError = null;
+    return sample;
   } catch (e) {
     const msg = String(e);
-    if (camWarned !== msg) {
-      camWarned = msg;
-      log("kamera okunamadı: " + msg, "warn");
-    }
-    return S.lastCam;
+    // `lastCam.at`, eski örneğin zamanının değişmemesi için dokunulmaz.
+    S.camFresh = false;
+    S.lastCamError = msg;
+    S.lastCamFailedAt = Date.now();
+    syncCamState(Date.now(), camLimit);
+    warnCam(msg);
+    return null;
   }
 }
 
@@ -1628,9 +1724,9 @@ async function rampBrightnessTo(target: number, from: number): Promise<number | 
  * alınır; tur bitince bir kez koşar. Böylece iç içe turlar yarışmaz.
  */
 let tickInFlight = false;
-let tickQueued: string | null = null;
+let tickQueued: TickReason | null = null;
 
-export async function tick(reason: string): Promise<void> {
+export async function tick(reason: TickReason): Promise<void> {
   if (tickInFlight) {
     tickQueued = reason;
     return;
@@ -1716,39 +1812,49 @@ async function gameBoostOff(): Promise<void> {
   }
 }
 
-async function runTick(reason: string): Promise<void> {
+async function runTick(reason: TickReason): Promise<void> {
   const tickAt = Date.now();
+  // Yalnız explicit measure yolları fresh sample bypass ister; diğer tüm
+  // açılış/poll/focus/foreground/profile turları paylaşılan kadansta kalır.
+  const explicitMeasure = reason === "manuel" || reason === "flyout";
   // v3.6: uyku sonrası ilk tur. Uyku sırasında zamanlayıcı durur; uyanınca
   // sürücü gamma rampasını ve monitör parlaklığını sıfırlamış olabilir.
   // Bu yüzden tazeleme kararlardan ÖNCE yapılır — yoksa tur, sürücünün
   // sıfırladığı değeri "mevcut" sanıp yanlış hesaplar.
   const woke = wakeGap(S.lastAct, tickAt, TICK_MS);
   S.lastAct = tickAt;
+  syncCamState(tickAt);
+  const paused = isPaused();
   if (woke) {
     log("sistem uykudan döndü — monitörler ve sarılık yeniden yükleniyor", "ok");
     void voiceEvent("wake");
     await refreshMonitorList();
     // Sarılık sıfırlanmış olabilir; kuvvetle yeniden yaz (hız sınırını atla).
-    await applyWarmth(true);
+    // Duraklatılmış/kilitli explicit measure dahil kilitli sırada donanım yazılmaz.
+    if (!paused && !S.locked) await applyWarmth(true);
     // Kamera önbelleği saatler öncesine ait: bir sonraki ölçüm taze olsun.
     S.lastCam = null;
+    S.camFresh = false;
+    S.camAgeMs = 0;
   }
   // v4.0: dondurma bitişini yakalamak için önceki turun nedenini sakla.
   const prevFreeze = S.freezeReason;
   S.freezeReason = null;
-  if (isPaused()) {
+  if (paused) {
     // Oyun/video %100 parlaklığa çıkardıysa duraklatma onu geri almalı;
     // yoksa "1 saat duraklat" dedikten sonra ekran %100'de takılı kalır
-    // (gece parlaması, kilit kuralının ihlali).
-    await gameBoostOff();
+    // (gece parlaması, kilit kuralının ihlali). Explicit measure paused
+    // sırasında hiçbir donanım yazmaz.
+    if (!explicitMeasure) await gameBoostOff();
     resetPending();
     log("duraklatıldı, atlandı", "warn");
     await refresh();
     return;
   }
   // Kullanıcı kilidi de aynı kurala tabidir: kilitliyken parlaklık yazılmaz,
-  // dolayısıyla oyun boost'u açık kalmamalı.
-  if (S.locked) await gameBoostOff();
+  // dolayısıyla oyun boost'u açık kalmamalı. Explicit measure locked sırasında
+  // hiçbir donanım yazmaz.
+  if (S.locked && !explicitMeasure) await gameBoostOff();
   // Uygulamaya bağlı profil: dondurma kuralları dışında bu turu yönetir.
   const exe = await foregroundExe();
   // v3.5 (A4): sarılık kararı da aynı turdaki exe'yi kullanır — her çağrıda
@@ -1788,7 +1894,8 @@ async function runTick(reason: string): Promise<void> {
     resetPending();
     S.freezeReason = "ekran kilitli";
     // v2.8: kilit ekranında %100 boost kalmasın (gece ekranı parlamasın).
-    await gameBoostOff();
+    // Explicit measure paused/locked koruması: donanım yazılmaz.
+    if (!explicitMeasure) await gameBoostOff();
     log("ekran kilitli — ayar yapılmadı", "warn");
     // v2.6: bu tur da diske yazılır. Eskiden yazılmıyordu ve "24 saat log"
     // kanıtı kilitli saatlerde tamamen kör kalıyordu (tur var, iz yok).
@@ -1852,7 +1959,7 @@ async function runTick(reason: string): Promise<void> {
       : { camEverySec: 300, stepLimit: 8 };
     const lowPower = plan.stepLimit <= 6;
     S.lowPower = lowPower;
-    const camLimit = Math.max(CAM_MS, plan.camEverySec * 1000);
+    const camLimit = Math.max(AUTO_CAM_MS, plan.camEverySec * 1000);
 
     // Windows gece ışığı: yalnız okunur (programatik yazma desteklenmiyor).
     // `null` = bilinmiyor → davranış değişmez; tahmin etmeyiz.
@@ -1871,20 +1978,13 @@ async function runTick(reason: string): Promise<void> {
     let level = "-";
     let tone = "-";
 
-    const fresh = reason === "odak" || reason === "manuel" || reason === "açılış";
-    const cam = await cameraSample(fresh, camLimit);
+    const cam = await cameraSample(explicitMeasure, camLimit);
     if (cam) {
       level = cam.level;
       tone = cam.tone;
     }
 
-    if (effMode === "light") {
-      if (!cam) {
-        log("kamera yok, atlandı", "warn");
-        resetPending();
-        await refresh();
-        return;
-      }
+    if (effMode === "light" && cam) {
       S.light = {
         text: `${levelTr(cam.level)} / ${toneTr(cam.tone)}`,
         title: `ışık: ${levelTr(cam.level)}/${toneTr(cam.tone)} (ölçüm ${cam.lum.toFixed(0)})`,
@@ -1904,7 +2004,30 @@ async function runTick(reason: string): Promise<void> {
         themeMode = "light";
         desired = cam.level === "bright" ? 85 : 70;
       }
+    } else if (effMode === "light") {
+      // Kamera taze örnek vermezse `light` de silent return etmez: karar
+      // `decide_target` saat eğrisiyle üretilir; eski ölçüm yalnız eski veri.
+      const [n, m, base] = await invoke<[string, string, number]>("decide_target", {
+        hour,
+        minute,
+        source: effSource,
+        level: "normal",
+      });
+      name = n;
+      themeMode = m;
+      desired = base;
+      const oldSampleNote = S.lastCam ? "eski ölçüm yalnız veri; karar saat eğrisiyle" : "kamera yok";
+      S.light = {
+        text: "zaman",
+        title: `zaman yedeği · saat ${hhmm(hour, minute)} · ${oldSampleNote}`,
+        sub: S.lastCamError ? `kamera hatası: ${S.lastCamError}` : "taze kamera yok; saat eğrisi",
+        dot: "accent",
+      };
+      warnCam(S.lastCamError ?? "taze kamera yok");
     } else {
+      // Taze örnek yoksa `level=normal` + kaynak seçimiyle saat-only
+      // `decide_target`; bayat `camLevel`, `camTone` ya da `lastCam.lum`
+      // parlaklık/tema kararına karışmaz. `light_shift(Normal) == 0`.
       const [n, m, base] = await invoke<[string, string, number]>("decide_target", {
         hour,
         minute,
@@ -1937,14 +2060,17 @@ async function runTick(reason: string): Promise<void> {
     }
 
     // Bağlı profil açık niyettir: öğrenilmiş tercih onu ezmez.
-    const light = lightKey(level, tone);
-    const remembered = bound
-      ? null
-      : await invoke<[string, string] | null>("pref_get", {
-          hour,
-          light,
-          mode: themeMode,
-        });
+    // `light` anahtarı yalnız taze ölçümle kurulur; bayat/-/unknown anahtar
+    // öğrenilmiş tercih (tema + parlaklık) sorgularına girmez.
+    const light = cam ? lightKey(cam.level, cam.tone) : "unknown";
+    const remembered =
+      bound || cam === null
+        ? null
+        : await invoke<[string, string] | null>("pref_get", {
+            hour,
+            light,
+            mode: themeMode,
+          });
     if (remembered) {
       name = remembered[0];
       themeMode = remembered[1];
@@ -1958,7 +2084,7 @@ async function runTick(reason: string): Promise<void> {
     // (PLAN-v3 §4.1/7). Eski ±10 kelepçesi kaldırıldı.
     let learnedDelta: number | null = null;
     let learnedText: string | null = null;
-    if (!bound) {
+    if (!bound && cam !== null) {
       try {
         const got = await invoke<[number, number, number] | null>("pref_get_bright", {
           hour,
@@ -2717,7 +2843,7 @@ export function setMode(v: Mode): void {
   resetPending();
   log("çalışma biçimi: " + MODE_LABEL[v]);
   render();
-  void tick("mod değişti");
+  void tick("tur");
 }
 
 export function setSource(v: Source): void {
@@ -2726,7 +2852,7 @@ export function setSource(v: Source): void {
   resetPending();
   log("ışık varsayımı: " + SOURCE_LABEL[v]);
   render();
-  void tick("kaynak değişti");
+  void tick("tur");
 }
 
 export function setBlockList(items: string[]): void {

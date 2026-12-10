@@ -19,6 +19,7 @@ import {
   extendRespect,
   finalTarget,
   isExternalChange,
+  isFresh,
   isIndependentTurn,
   isIntentTheme,
   idleDim,
@@ -31,6 +32,8 @@ import {
   medianTone,
   rampSteps,
   readableTarget,
+  sampleAge,
+  shouldSample,
   skipReason,
   themeGate,
   wakeGap,
@@ -343,4 +346,39 @@ test("rampSteps üst sınırı aşmaz ve 0-100 aralığında kalır", () => {
 test("rampSteps bozuk girdide boş dizi", () => {
   assert.deepEqual(rampSteps(Number.NaN, 60), []);
   assert.deepEqual(rampSteps(50, Number.POSITIVE_INFINITY), []);
+});
+
+// ---------- kamera tazeliği + ortak kadans ----------
+
+test("isFresh: age <= cadence true, age == cadence+1 false", () => {
+  const t = NOW;
+  const cadence = 300_000;
+  assert.equal(isFresh(t, t + cadence, cadence), true);
+  assert.equal(isFresh(t, t + cadence + 1, cadence), false);
+  assert.equal(isFresh(t, t + 1, cadence), true);
+  assert.equal(isFresh(0, t, cadence), false);
+});
+
+test("sampleAge negatifi 0'a kelepçeler", () => {
+  assert.equal(sampleAge(NOW, NOW - 1000), 0);
+  assert.equal(sampleAge(NOW, NOW), 0);
+  assert.equal(sampleAge(NOW, NOW + 1000), 1000);
+  assert.equal(sampleAge(NOW - 5000, NOW), 5000);
+});
+
+test("shouldSample: force bypass; kadans + başarısız deneme koruması", () => {
+  const t = NOW;
+  const cadence = 300_000;
+  // Yalnız çağıran explicit measure yolları `force=true` verir.
+  assert.equal(shouldSample(true, t - 1000, 0, t, cadence), true);
+  assert.equal(shouldSample(true, 0, t - 1000, t, cadence), true);
+  // Taze önbellek: yeni deneme yok.
+  assert.equal(shouldSample(false, t - 1000, 0, t, cadence), false);
+  // Kadans dolmadı.
+  assert.equal(shouldSample(false, t - 1000, 0, t, 300_000), false);
+  // Kadans doldu.
+  assert.equal(shouldSample(false, t - 300_001, 0, t, 300_000), true);
+  // Başarısız deneme koruması (en fazla 30 sn'de bir).
+  assert.equal(shouldSample(false, 0, t - 31000, t, cadence), true);
+  assert.equal(shouldSample(false, 0, t - 1000, t, cadence), false);
 });
