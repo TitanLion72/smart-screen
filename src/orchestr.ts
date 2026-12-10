@@ -1325,6 +1325,10 @@ export function setGameBright(v: boolean): void {
   S.gameBright = v;
   setSetting("gameBright", v ? "1" : "0");
   if (v) {
+    // Yeniden açmak bekleyen "kapat" niyetini iptal eder: kullanıcı son
+    // kararını verdi, eski geri yazım kuyruğu çalışmasın.
+    boostUserIntent = false;
+    S.boostRestorePending = false;
     log("oyun/video sırasında parlaklık %100'e çıkabilir (yalnız tanınmış medya/oyun)", "ok");
   } else {
     // Açık niyet: güvenliyse hemen geri al; kilit/duraklatma/başka korunan
@@ -1684,6 +1688,7 @@ export function noteExternalBrightness(value: number): void {
   S.lastWritten = { value: v, at: Date.now() };
   // v5.1/F2: kullanıcı el attı — boost sahipliği biter, geri yazım iptal.
   // Aksi halde çıkışta onun değerini eski boost değeriyle ezerdik.
+  writeRev += 1;
   S.boostWrote = false;
   S.boostPrev = null;
   S.lastWrittenBrightness = null;
@@ -1766,6 +1771,12 @@ export async function tick(reason: TickReason): Promise<void> {
     await runTick(reason);
   } finally {
     tickInFlight = false;
+    // Erken dönüşlerin kaçırdığı bekleyen kullanıcı niyeti burada tüketilir;
+    // reconcile kapıları yazmadan erteler. Awaited: toggle tur sürerken
+    // geldiyse tur bitmeden geri yazım tamamlanır (asılı %100 kalmaz).
+    if (boostUserIntent && S.boostWrote && !boostBusy) {
+      await consumeBoostIntent("anahtar kapandı");
+    }
     if (tickQueued !== null) {
       const queued = tickQueued;
       tickQueued = null;
@@ -1805,6 +1816,10 @@ const GAME_BOOST_PCT = 100;
 let boostDeferNote = "";
 /** Boost yazım/geri yazımını sıraya sokan bayrak (tick + kullanıcı anahtarı). */
 let boostBusy = false;
+/** Kullanıcı anahtarı kapattı: sonraki güvenli noktada geri yazılsın. */
+let boostUserIntent = false;
+/** Kullanıcı el değiştirmesinin monoton sayacı (okuma yarışını yakalar). */
+let writeRev = 0;
 /** Tekrarlanan yazma hatasını 60 sn'de bir logla; toast bir kez. */
 let boostFailAt = 0;
 let boostFailToastShown = false;
@@ -1837,6 +1852,7 @@ function dropBoostOwnership(): void {
   S.lastWrittenBrightness = null;
   S.boostExe = null;
   S.boostRestorePending = false;
+  boostUserIntent = false;
   boostDeferNote = "";
 }
 
@@ -1868,11 +1884,13 @@ function boostGate(exe: string | null): boolean {
 async function gameBoostOn(tag: string, exe: string | null): Promise<void> {
   if (S.boostWrote || boostBusy) return;
   if (!boostGate(exe)) return;
+  const rev = writeRev;
+  let needRestore = false;
   boostBusy = true;
   try {
     const current = await invoke<number>("brightness_get").catch(() => null);
-    // Okuma beklerken kullanıcı kapatmış/kilit gelmiş olabilir: yeniden sor.
-    if (S.boostWrote || !boostGate(exe)) return;
+    // Okuma beklerken kullanıcı el attı / kapatmış / kilit gelmiş olabilir.
+    if (S.boostWrote || writeRev !== rev || !boostGate(exe)) return;
     // 0/bilinmeyen/sonuk okuma: dokunma ve "önceki değer" diye saklama.
     if (!boostStartAllowed(current)) {
       if (credibleBrightness(current) === 0) {
@@ -1892,6 +1910,11 @@ async function gameBoostOn(tag: string, exe: string | null): Promise<void> {
         );
         return;
       }
+      if (writeRev !== rev) {
+        // Kullanıcı yazım sırasında el attı: açık ayar kazanır, sahiplik yok.
+        log("kullanıcı boost yazımı sırasında parlaklığı değiştirdi — sahiplik kurulmadı", "warn");
+        return;
+      }
       S.boostWrote = true;
       S.boostPrev = before;
       S.lastWrittenBrightness = applied;
@@ -1901,19 +1924,23 @@ async function gameBoostOn(tag: string, exe: string | null): Promise<void> {
       S.lastAppliedBright = applied;
       boostOk();
       log(`oyun/video: parlaklık %${before} → %${applied} (${tag})`, "ok");
+      // Açık niyet yazım sırasında geldiyse hemen geri al (finally'de).
+      needRestore = boostUserIntent || !S.gameBright;
     } catch (e) {
       // Yazamadıysak boost "uygulandı" sayılmaz: çıkışta geri yazmayalım.
       boostFail("oyun/video parlaklığı yazılamadı: " + String(e), String(e));
     }
   } finally {
     boostBusy = false;
+    if (needRestore) await consumeBoostIntent("anahtar kapandı");
   }
 }
 
 /**
- * Oyun/video bitti ya da kullanıcı anahtarı kapattı: saklanan değere dön.
- * Doğrudan yazmaz; kilit/duraklatma/dondurma varsa erteler ve
- * `boostRestorePending` bırakır — sonraki güvenli nokta `reconcileBoostRestore`.
+ * Oyun/video bitti: saklanan değere dön. Doğrudan yazmaz; kilit/duraklatma/
+ * dondurma varsa ERTELER ve `boostRestorePending` bırakır. Kullanıcı anahtarı
+ * kapatınca açık niyet ayrıca `boostUserIntent` ile taşınır ve turun güvenli
+ * noktasında tüketilir.
  */
 async function gameBoostOff(reason: string): Promise<void> {
   if (!S.boostWrote) {
@@ -1925,18 +1952,42 @@ async function gameBoostOff(reason: string): Promise<void> {
 }
 
 /**
- * Kullanıcının anahtar kapatması: açık niyet. Koşan tur varsa ona bırakır
- * (tur kendi güvenli noktasında mutabakat eder), yoksa hemen dener.
- * Cihaz okuması kilit/duraklatma kapısından SONRA yapılır.
+ * Kullanıcının anahtar kapatması: açık niyet. Koşan tur/boot yazımı varsa
+ * `boostUserIntent` ile ona devreder; turun güvenli noktası veya yazımın
+ * finally'si `consumeBoostIntent` çağırır. Cihaz okuması kapılardan SONRA.
  */
 function requestBoostRestore(): void {
+  boostUserIntent = true;
+  S.boostRestorePending = true;
   if (!S.boostWrote) {
+    // Boost yazımı hâlâ uçuşta: onun finally'si tüketir.
+    if (boostBusy) return;
+    boostUserIntent = false;
     S.boostRestorePending = false;
     return;
   }
-  S.boostRestorePending = true;
-  if (tickInFlight) return;
-  void reconcileBoostRestore("anahtar kapandı", true);
+  if (tickInFlight || boostBusy) return;
+  void consumeBoostIntent("anahtar kapandı");
+}
+
+/**
+ * Bekleyen kullanıcı niyetini TEK güvenli yoldan tüketir. Erken medya/sabit
+ * dönüşleri ve tur sonu buradan geçer; kilit/duraklatma/OS kilidi/korunan
+ * uygulama varsa `reconcileBoostRestore` yazmadan erteler ve niyet kalır.
+ */
+async function consumeBoostIntent(reason: string): Promise<void> {
+  if (!boostUserIntent) return;
+  if (!S.boostWrote) {
+    if (boostBusy) return;
+    boostUserIntent = false;
+    S.boostRestorePending = false;
+    return;
+  }
+  await reconcileBoostRestore(reason, true);
+  if (!S.boostWrote) {
+    boostUserIntent = false;
+    S.boostRestorePending = false;
+  }
 }
 
 /**
@@ -2111,19 +2162,17 @@ async function runTick(reason: TickReason): Promise<void> {
   const prevFreeze = S.freezeReason;
   S.freezeReason = null;
   if (paused) {
-    // Oyun/video %100 parlaklığa çıkardıysa duraklatma onu geri almalı;
-    // yoksa "1 saat duraklat" dedikten sonra ekran %100'de takılı kalır
-    // (gece parlaması, kilit kuralının ihlali). Explicit measure paused
-    // sırasında hiçbir donanım yazmaz.
+    // Duraklatma donanım yazmaz: açılmış boost yalnız ERTELENİR, kilit/pause
+    // kalkınca güvenli mutabakat yazılır. Explicit measure da yazmaz.
     if (!explicitMeasure) await gameBoostOff("duraklatma");
+    await consumeBoostIntent("anahtar kapandı");
     resetPending();
     log("duraklatıldı, atlandı", "warn");
     await refresh();
     return;
   }
-  // Kullanıcı kilidi de aynı kurala tabidir: kilitliyken parlaklık yazılmaz,
-  // dolayısıyla oyun boost'u açık kalmamalı. Explicit measure locked sırasında
-  // hiçbir donanım yazmaz.
+  // Kullanıcı kilidi de aynı kurala tabidir: kilitliyken parlaklık yazılmaz;
+  // açık boost yalnız ertelenir. Explicit measure locked sırasında yazmaz.
   if (S.locked && !explicitMeasure) await gameBoostOff("kilit");
   // Uygulamaya bağlı profil: dondurma kuralları dışında bu turu yönetir.
   const exe = await foregroundExe();
@@ -2166,6 +2215,7 @@ async function runTick(reason: TickReason): Promise<void> {
     resetPending();
     await diskLog(`kilitli/sabit ${reason}`, 0, S.lastAppliedBright, S.appliedKey ?? "-");
     log("kilitli ya da sabit kipte — ayar yapılmadı", "warn");
+    await consumeBoostIntent("anahtar kapandı");
     await refresh();
     return;
   }
@@ -2175,14 +2225,15 @@ async function runTick(reason: TickReason): Promise<void> {
   if (exe === "lockapp.exe") {
     resetPending();
     S.freezeReason = "ekran kilitli";
-    // v2.8: kilit ekranında %100 boost kalmasın (gece ekranı parlamasın).
-    // Explicit measure paused/locked koruması: donanım yazılmaz.
+    // v2.8/v5.1: kilit ekranında ne boost ne geri yazım yapılır; açık boost
+    // ERTELENİR (kurtarma verisi korunur), kilit açılınca güvenli mutabakat.
     if (!explicitMeasure) await gameBoostOff("ekran kilidi");
     log("ekran kilitli — ayar yapılmadı", "warn");
     // v2.6: bu tur da diske yazılır. Eskiden yazılmıyordu ve "24 saat log"
     // kanıtı kilitli saatlerde tamamen kör kalıyordu (tur var, iz yok).
     // Yalnız dosya yazımı — parlaklık/tema/gamma'ya dokunulmaz.
     await diskLog("ekran kilitli", 0, S.lastAppliedBright, S.appliedKey ?? "-", "-", "-");
+    await consumeBoostIntent("anahtar kapandı");
     await refresh();
     return;
   }
@@ -2205,6 +2256,9 @@ async function runTick(reason: TickReason): Promise<void> {
       S.freezeReason = "uygulama: " + exe;
       void voiceEvent("freeze", { detail: exe });
       resetPending();
+      // Kullanıcı bu tur sırasında anahtarı kapattıysa medya açık olsa da
+      // bekleyen niyet burada tüketilir (kendi dondurmamız engellemez).
+      await consumeBoostIntent("anahtar kapandı");
       await refresh();
       return;
     }
@@ -2218,6 +2272,7 @@ async function runTick(reason: TickReason): Promise<void> {
         S.freezeReason = why;
         void voiceEvent("freeze", { detail: exe ?? undefined });
         resetPending();
+        await consumeBoostIntent("anahtar kapandı");
         await refresh();
         return;
       }
@@ -2620,9 +2675,9 @@ async function runTick(reason: TickReason): Promise<void> {
     S.lastMeasureAt = Date.now();
     // Anahtar kapatma tur sürerken geldiyse burada yakala (açık niyet):
     // kendi medya dondurmamız geri yazımı engellemez, diğer kapılar erteler.
-    if (!S.gameBright && S.boostRestorePending && S.boostWrote) {
-      await reconcileBoostRestore("anahtar kapandı", true);
-    }
+    // Tur sonu: anahtar kapatma tur sürerken geldiyse bekleyen niyet burada
+    // tüketilir; kilit/duraklatma hâlâ geçerliyse reconcile yazmadan erteler.
+    await consumeBoostIntent("anahtar kapandı");
     await refresh(appliedNow);
   } catch (e) {
     log("hata: " + String(e), "bad");
