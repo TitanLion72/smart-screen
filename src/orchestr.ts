@@ -2091,6 +2091,18 @@ async function reconcileBoostRestore(reason: string, explicit: boolean): Promise
  */
 let warmthRecoveryPending = true;
 
+/**
+ * Tek atımlık sıcak ton kurtarmasını tüketir (varsa). `safe` false ise
+ * bayrak KALIR; bir sonraki güvenli turda aynı yardımcı yeniden dener.
+ * Sabit/kapalı kipte periyodik yazma yoktur — yalnız bu bayrak. Başarısız
+ * yazımda (`applyWarmth` false) bayrak korunur, başarılıysa temizlenir.
+ */
+async function consumeWarmthRecovery(safe: boolean): Promise<void> {
+  if (!warmthRecoveryPending || !safe) return;
+  const ok = await applyWarmth(true);
+  if (ok) warmthRecoveryPending = false;
+}
+
 async function runTick(reason: TickReason): Promise<void> {
   const tickAt = Date.now();
   // Yalnız explicit measure yolları fresh sample bypass ister; diğer tüm
@@ -2169,6 +2181,21 @@ async function runTick(reason: TickReason): Promise<void> {
       } else {
         await gameBoostOff("sabit kip");
       }
+    }
+    // Sabit parlaklık kipi kamera/otomatik parlaklık/tema/boost AÇMAZ; yalnız
+    // bekleyen tek atımlık sıcak ton kurtarması güvenliyse burada tüketilir
+    // (kilit/pause/OS kilidi/engelli liste/tam ekran kapıları önce).
+    if (warmthRecoveryPending) {
+      const fullscreenBlocked =
+        (await invoke<boolean>("is_fullscreen").catch(() => false)) &&
+        (!exe || !S.allowItems.includes(exe));
+      const safe =
+        !S.locked &&
+        !paused &&
+        !isLockApp(exe) &&
+        !(exe && S.blockItems.includes(exe)) &&
+        !fullscreenBlocked;
+      await consumeWarmthRecovery(safe);
     }
     resetPending();
     await diskLog(`kilitli/sabit ${reason}`, 0, S.lastAppliedBright, S.appliedKey ?? "-");
@@ -2634,21 +2661,14 @@ async function runTick(reason: TickReason): Promise<void> {
     // Otomatik kipte sıcak ton her turda saate göre yeniden hesaplanır.
     // Sabit/kapalı kip yalnız kullanıcı eylemi ya da tek atımlık kurtarma
     // (açılış/uyanış) ile yazılır — periyodik yeniden yazma yok.
-    if (S.warmMode === "off") {
-      // "Kapalı" açık niyettir: periyodik yazma yok. Tek atımlık kurtarma
-      // yalnız açılış/uyanışta sürücüde kalmış rampayı nötre döndürür.
-      if (warmthRecoveryPending || woke) await applyWarmth(true);
-      warmthRecoveryPending = false;
-    } else if (S.warmMode === "auto") {
+    if (S.warmMode === "auto") {
       // Uykudan dönüş/açılış kurtarması hız sınırını atlar; auto zaten her
       // turda hesapladığı için bayrak başarısız olsa da tüketilir.
       await applyWarmth(warmthRecoveryPending || woke);
       warmthRecoveryPending = false;
-    } else if (warmthRecoveryPending || woke) {
-      // Sabit kip: kurtarma başarısızsa bayrak kalır, sonraki güvenli turda
-      // yeniden denenir; başarılıysa bir kez yazılıp tüketilir.
-      const ok = await applyWarmth(true);
-      if (ok) warmthRecoveryPending = false;
+    } else {
+      // Sabit/kapalı: aynı tek atımlık yardımcı. Başarısızsa bayrak kalır.
+      await consumeWarmthRecovery(true);
     }
 
     S.desiredBase = desired;
