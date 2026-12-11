@@ -499,6 +499,13 @@ window.addEventListener("DOMContentLoaded", () => {
     O.log(`eklendi: ${exe}`, "ok");
   });
   el("pf-bind-current").addEventListener("click", async () => {
+    // v5.1/F4: olay programatik de olsa ücretsizde bağlama eklenmez.
+    // Kayıtlı listeler silinmez; yalnız yeni bağ eklenmesi engellenir.
+    if (!O.S.licensePro) {
+      O.log("uygulamaya bağlama Pro özelliği", "warn");
+      toast.info("Uygulamaya bağlama Pro özelliği");
+      return;
+    }
     const exe = await O.foregroundExe();
     if (!exe) {
       O.log("ön plandaki uygulama okunamadı", "warn");
@@ -513,24 +520,26 @@ window.addEventListener("DOMContentLoaded", () => {
   // ---------- Geçmiş ----------
   el("hist-refresh").addEventListener("click", () => void O.loadHistory());
   el("log-clear-btn").addEventListener("click", () => {
-    // duzeltme v2.2 (madde 10): window.confirm YOK — temizle + Geri al'lı toast.
-    // Satırlar önce bellekte tutulur; Geri al hepsini geri yazar.
-    const saved = O.S.histLines.slice();
-    void O.clearLogs().then(() => {
-      toast.action("Kayıtlar temizlendi", {
-        action: {
-          label: "Geri al",
-          onAct: () => {
-            const chrono = saved.slice().reverse();
-            void (async () => {
-              for (const line of chrono) {
-                await invoke("log_tick", { line }).catch(() => undefined);
-              }
-              await O.loadHistory();
-            })();
+    // v5.1/F4: temizleme + snapshot Rust'ta atomik. Geri al yalnız sunucunun
+    // tek kullanımlık anahtarıyla; renderer satır kopyalayıp yeniden yazmaz.
+    void O.clearLogs().then((result) => {
+      if (result === "cleared") {
+        const token = O.S.logUndo?.token;
+        if (typeof token !== "number") return; // anahtar yoksa Geri al sunma
+        toast.action("Kayıtlar temizlendi", {
+          action: {
+            label: "Geri al",
+            onAct: () => {
+              void O.restoreLogs(token).then((ok) => {
+                if (ok) toast.ok("Kayıtlar geri getirildi");
+              });
+            },
           },
-        },
-      });
+        });
+      } else if (result === "empty") {
+        toast.info("Kayıtlar zaten boş");
+      }
+      // "failed"/"busy": orchestr logladı; ikinci istek sessizce yok sayıldı.
     });
   });
 

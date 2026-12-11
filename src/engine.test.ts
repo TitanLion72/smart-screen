@@ -34,6 +34,7 @@ import {
   parseSleepCap,
   pauseActive,
   isNewMeasurement,
+  kelvinDecision,
   learnAllowed,
   learnDelta,
   medianTone,
@@ -513,4 +514,52 @@ test("shouldSample: force bypass; kadans + başarısız deneme koruması", () =>
   // Başarısız deneme koruması (en fazla 30 sn'de bir).
   assert.equal(shouldSample(false, 0, t - 31000, t, cadence), true);
   assert.equal(shouldSample(false, 0, t - 1000, t, cadence), false);
+});
+
+// ---------- monitör Kelvin sonuç dallanması (v5.1/F4) ----------
+
+test("Kelvin written: istenen değer önbelleğe alınır (readback iddiası yok)", () => {
+  const d = kelvinDecision({ status: "written", kelvin: 4300 }, 4200, false);
+  assert.equal(d.hw, true);
+  assert.equal(d.fallback, false);
+  assert.equal(d.cache, 4200, "komut edilen hedef önbelleğe alınır");
+  assert.match(d.note, /readback yok/);
+});
+
+test("Kelvin unchanged: gerçek son K bildirilir, sahte yazım sayılmaz", () => {
+  const d = kelvinDecision(
+    { status: "unchanged", kelvin: 4200, last_kelvin: 4100, reason: "fark küçük" },
+    4200,
+    false,
+  );
+  assert.equal(d.hw, true, "monitör zaten hedefte sayılır");
+  assert.equal(d.cache, 4200, "aynı istek her turda tekrarlanmaz");
+  assert.match(d.note, /4100/);
+});
+
+test("Kelvin deferred: otomatikte önbellek yok, elle yazılımsal yola düşer", () => {
+  const auto = kelvinDecision({ status: "deferred", reason: "hız sınırı" }, 4200, false);
+  assert.equal(auto.cache, null);
+  assert.equal(auto.hw, false);
+  assert.equal(auto.fallback, false, "otomatik kendi kadansında yeniden dener");
+  const manual = kelvinDecision({ status: "deferred", reason: "hız sınırı" }, 4200, true);
+  assert.equal(manual.cache, null);
+  assert.equal(manual.fallback, true);
+  assert.match(manual.note, /yazılımsal/);
+});
+
+test("Kelvin unsupported/failed: elle yazılımsal yedek, otomatikte sessiz", () => {
+  for (const outcome of [
+    { status: "unsupported" as const, reason: "VCP yok" },
+    { status: "failed" as const, reason: "DDC hatası" },
+  ]) {
+    const auto = kelvinDecision(outcome, 4200, false);
+    assert.equal(auto.cache, null);
+    assert.equal(auto.hw, false);
+    assert.equal(auto.fallback, false);
+    assert.notEqual(auto.tone, "ok");
+    const manual = kelvinDecision(outcome, 4200, true);
+    assert.equal(manual.hw, false);
+    assert.equal(manual.fallback, true);
+  }
 });

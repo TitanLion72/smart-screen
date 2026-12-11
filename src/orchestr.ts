@@ -37,6 +37,7 @@ import {
   isIndependentTurn,
   isIntentTheme,
   isMediaApp,
+  kelvinDecision,
   learnAllowed,
   learnDelta,
   lightKey,
@@ -52,13 +53,14 @@ import {
   wakeGap,
   warmthToKelvin,
 } from "./engine";
-import type { LightLevel, Tone, WriteRecord } from "./engine";
+import type { KelvinOutcome, LightLevel, Tone, WriteRecord } from "./engine";
 import { toast } from "./toast";
 import { say, shouldNotify } from "./voice";
 import type { VoiceEvent, VoiceKind } from "./voice";
 import {
   FREE_MAX_PROFILES,
   MAX_PROFILES,
+  boundProfile,
   clearStoredPause,
   createProfile,
   duplicateProfile,
@@ -377,6 +379,13 @@ export interface AppState {
   lastForegroundExe: string | null;
   calibHint: string;
   histLines: string[];
+  /**
+   * v5.1/F4: sunucu tarafı tek kullanımlık log geri alma anahtarı. Satırlar
+   * renderer'da tutulmaz; restore Rust'ta atomik snapshot'tan gelir.
+   */
+  logUndo: { token: number; at: number } | null;
+  /** Temizle/geri al aynı anda işletilmesin (çift tık güvenliği). */
+  logClearing: boolean;
   stats: StatsSummary | null;
   notifyReady: boolean;
 }
@@ -518,6 +527,8 @@ export const S: AppState = {
   lastForegroundExe: null,
   calibHint: "Öğrenilen tercih: henüz gözlem yok",
   histLines: [],
+  logUndo: null,
+  logClearing: false,
   stats: null,
   notifyReady: false,
 };
@@ -919,11 +930,28 @@ export async function applyMonitorColorTemp(warmth: number): Promise<void> {
     if (m.info.is_internal || m.ctSupported !== true || m.hdr) continue;
     if (monCtLast.get(m.info.id) === kelvin) continue;
     try {
-      await invoke("monitor_set_color_temp", { device: m.info.id, kelvin });
-      monCtLast.set(m.info.id, kelvin);
-      log(`monitör renk sıcaklığı ${kelvin} K: ${m.info.id}`, "ok");
+      const outcome = await invoke<KelvinOutcome>("monitor_set_color_temp", {
+        device: m.info.id,
+        kelvin,
+      });
+      const d = kelvinDecision(outcome, kelvin, false);
+      // v5.1/F4: yalnız gerçekten yazılan/oturmuş sonuç önbelleğe girer.
+      // Deferred/unsupported/failed önbelleklenmez → doğal kadansla yeniden
+      // denenir. `cache` komut edilen hedeftir: quantize edilmiş gerçekleşen
+      // değer yazılsaydı aynı istek her turda "imkânsız" diye tekrar giderdi.
+      if (d.cache !== null) monCtLast.set(m.info.id, d.cache);
+      if (d.hw) {
+        log(`${d.note}: ${m.info.id}`, d.tone);
+      } else {
+        // Tek satır: monitör başına her turda değil, yalnız durum değişince.
+        const key = `monCt:${m.info.id}:${outcome.status}`;
+        if (S.lastGateWarn !== key) {
+          S.lastGateWarn = key;
+          log(`${d.note} (${m.info.id})`, d.tone);
+        }
+      }
     } catch (e) {
-      // Tek satır: monitör başına her turda değil, yalnız ilk hatada.
+      // Beklenmeyen/katı ret: tek satır, monitör başına ilk hatada.
       const key = "monCtErr:" + m.info.id;
       if (S.lastGateWarn !== key) {
         S.lastGateWarn = key;
@@ -1040,12 +1068,24 @@ export async function applyKelvin(kelvin: number): Promise<void> {
     null;
   if (target && !S.hdrOn) {
     try {
-      await invoke("monitor_set_color_temp", { device: target.info.id, kelvin: k });
-      S.warmKelvinHw = true;
-      render();
-      return;
-    } catch {
-      /* sessizce yazılımsal yola düş */
+      const outcome = await invoke<KelvinOutcome>("monitor_set_color_temp", {
+        device: target.info.id,
+        kelvin: k,
+      });
+      const d = kelvinDecision(outcome, k, true);
+      if (d.cache !== null) monCtLast.set(target.info.id, d.cache);
+      if (d.hw) {
+        // v5.1/F4: "yazıldı/oturdu" ancak burada. Sürücü kabulü doğrulanmış
+        // readback değildir; metin bunu iddia etmez. Soft skip (deferred)
+        // buraya düşmez, yazılımsal yedeğe iner.
+        S.warmKelvinHw = true;
+        log(`${d.note}: ${target.info.id}`, d.tone);
+        render();
+        return;
+      }
+      log(`${d.note}: ${target.info.id}`, d.tone);
+    } catch (e) {
+      log(`monitör renk sıcaklığı yazılamadı (${target.info.id}): ${String(e)}; yazılımsal sıcak ton kullanıldı`, "warn");
     }
   }
   S.warmKelvinHw = false;
@@ -1176,6 +1216,12 @@ export async function pickTheme(
 }
 
 export async function undo(): Promise<void> {
+  // v5.1/F4: bekleyen log temizlemesi profil geri almasından önce gelir.
+  const logUndo = S.logUndo;
+  if (logUndo) {
+    await restoreLogs(logUndo.token);
+    return;
+  }
   const prev = S.undoStack.pop();
   render();
   if (!prev) {
@@ -2149,7 +2195,9 @@ async function runTick(reason: TickReason): Promise<void> {
   // v3.5 (A4): sarılık kararı da aynı turdaki exe'yi kullanır — her çağrıda
   // yeniden sormak tur başına fazladan bir invoke demekti.
   S.lastForegroundExe = exe;
-  const bound = exe ? S.profiles.find((p) => (p.apps ?? []).includes(exe)) ?? null : null;
+  // v5.1/F4: devralma Pro kapısıdır. Ücretsizde kayıtlı `apps` listeleri
+  // korunur ama ön plan profili uygulanmaz; bool kapı burada, her turda.
+  const bound = boundProfile(S.licensePro, S.profiles, exe);
   S.boundName = bound ? bound.name : null;
   S.boundExe = bound ? exe : null;
   if (bound && S.lastBoundExe !== exe) {
@@ -2825,13 +2873,57 @@ export async function loadHistory(): Promise<void> {
   render();
 }
 
-export async function clearLogs(): Promise<void> {
+export type ClearLogsResult = "cleared" | "empty" | "failed" | "busy";
+
+/**
+ * v5.1/F4: temizleme + snapshot Rust'ta **tek** işlemdir. Renderer satır
+ * kopyalamaz; geri alma yalnız sunucunun verdiği tek kullanımlık anahtarla
+ * yapılır. Arada gelen yeni satırlar restore sırasında korunur.
+ */
+export async function clearLogs(): Promise<ClearLogsResult> {
+  // Çift tık / eşzamanlı istek: ikinci çağrı yeni bir işlem başlatmaz.
+  if (S.logClearing) return "busy";
+  S.logClearing = true;
   try {
-    await invoke("log_clear");
+    const token = await invoke<number | null>("log_clear_with_undo");
+    S.logUndo = token === null ? null : { token, at: Date.now() };
     await loadHistory();
+    if (token === null) {
+      log("kayıtlar zaten boş", "info");
+      return "empty";
+    }
     log("kayıtlar temizlendi", "ok");
+    return "cleared";
   } catch (e) {
+    S.logUndo = null;
     log("temizlenemedi: " + String(e), "bad");
+    return "failed";
+  } finally {
+    S.logClearing = false;
+  }
+}
+
+/**
+ * Yalnız güncel (henüz tüketilmemiş) anahtarı geri alır. Eski/yeni temizleme
+ * tarafından düşürülmüş anahtar "şu anki işlem" gibi sunulmaz.
+ */
+export async function restoreLogs(token: number): Promise<boolean> {
+  if (S.logClearing) return false;
+  if (!S.logUndo || S.logUndo.token !== token) return false;
+  S.logClearing = true;
+  try {
+    await invoke("log_restore_undo", { token });
+    if (S.logUndo?.token === token) S.logUndo = null;
+    await loadHistory();
+    log("kayıtlar geri getirildi", "ok");
+    return true;
+  } catch (e) {
+    // Tek kullanımlık anahtar tükendi/başka temizlemeyle geçersizleşti.
+    if (S.logUndo?.token === token) S.logUndo = null;
+    log("kayıtlar geri getirilemedi: " + String(e), "warn");
+    return false;
+  } finally {
+    S.logClearing = false;
   }
 }
 
@@ -3291,6 +3383,13 @@ export function toggleLock(): void {
   void refresh();
 }
 
+/**
+ * v5.1/F4: async tema yazımlarının sıra numarası. Üst üste profil seçimi/
+ * kaydı olursa yalnız **en son** isteğin onayı `appliedKey` ve başarı
+ * bildirimine dönüşür; eski tamamlanma yeni seçimi ezmez.
+ */
+let profileApplySeq = 0;
+
 export function applyProfile(p: Profile): void {
   S.activeId = p.id;
   saveActiveId(S.activeId);
@@ -3301,25 +3400,34 @@ export function applyProfile(p: Profile): void {
   setSetting("source", S.source);
   setSetting("brightOffset", String(S.offset));
   const key = `${p.theme}|${p.themeMode}`;
-  // `appliedKey` YALNIZ yazma başarılıysa güncellenir. Eskiden promise
-  // beklenmeden yazılıyordu: `cli.json` yok/bozuksa arayüz ve disk log
-  // uygulanmamış temayı "uygulanmış" gösteriyor, dwell de yanlış hesaplanıyordu.
+  const seq = ++profileApplySeq;
+  // `appliedKey`, "uygulandı" logu ve toast YALNIZ yazma onaylanınca
+  // güncellenir. Eskiden promise beklenmeden yazılıyordu: `cli.json`
+  // yok/bozuksa arayüz ve disk log uygulanmamış temayı "uygulanmış"
+  // gösteriyor, dwell de yanlış hesaplanıyordu.
   void invoke("theme_set", { name: p.theme, mode: p.themeMode })
     .then(() => {
+      if (seq !== profileApplySeq) return; // daha yeni istek kazandı
       S.appliedKey = key;
       S.lastThemeAt = Date.now();
       void diskLog(`profil ${p.name}`, 0, S.lastAppliedBright, key);
+      log(`profil uygulandı: ${p.name}`, "ok");
+      // duzeltme v2.2 (D): başarı toast'ı da onaydan sonra.
+      toast.ok(`${p.name} profili uygulandı`);
       render();
     })
-    .catch((e) => log("tema değişmedi: " + String(e), "bad"));
+    .catch((e) => {
+      if (seq !== profileApplySeq) return;
+      // Önceki `appliedKey` korunur: başarısız yazım "uygulandı" sayılmaz.
+      log("tema değişmedi: " + String(e), "bad");
+      toast.err(`"${p.name}" profil teması uygulanamadı`, { detail: String(e) });
+      render();
+    });
   resetPending();
   if (!S.editorDirty) {
     S.draft = { ...p };
     renderEditor();
   }
-  log(`profil uygulandı: ${p.name}`, "ok");
-  // duzeltme v2.2 (D): profil uygulama artık toast ile de görünür.
-  toast.ok(`${p.name} profili uygulandı`);
   render();
   void tick("profil");
 }
@@ -3344,10 +3452,22 @@ export function saveDraft(name: string, apps: string[]): void {
     setSetting("mode", S.mode);
     setSetting("source", S.source);
     setSetting("brightOffset", String(S.offset));
-    void invoke("theme_set", { name: S.draft.theme, mode: S.draft.themeMode }).catch((e) =>
-      log("tema değişmedi: " + String(e), "bad"),
-    );
-    S.appliedKey = `${S.draft.theme}|${S.draft.themeMode}`;
+    const key = `${S.draft.theme}|${S.draft.themeMode}`;
+    const name = S.draft.name;
+    const seq = ++profileApplySeq;
+    void invoke("theme_set", { name: S.draft.theme, mode: S.draft.themeMode })
+      .then(() => {
+        if (seq !== profileApplySeq) return; // daha yeni seçim/kayıt kazandı
+        S.appliedKey = key;
+        S.lastThemeAt = Date.now();
+        render();
+      })
+      .catch((e) => {
+        if (seq !== profileApplySeq) return;
+        // Önceki `appliedKey` korunur; kayıt başarısı tema yazımını garanti etmez.
+        log("tema değişmedi: " + String(e), "bad");
+        toast.err(`"${name}" profil teması uygulanamadı`, { detail: String(e) });
+      });
     resetPending();
     // Kalibrasyon yalnız KAYDEDİLEN ve aktif olan ofsetten öğrenilir. Ofset
     // düğmeleri taslağı değiştiriyordu; orada `learnBrightness` çağrıldığında

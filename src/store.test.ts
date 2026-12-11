@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 
 import {
   MAX_PROFILES,
+  boundProfile,
   clearStoredPause,
   readPause,
   restoreSeedProfiles,
@@ -153,4 +154,28 @@ test("bozuk/import pause verisi yok sayılır ve temizlenir", () => {
   localStorage.setItem("ss:pauseUntil", String(NOW + 60_000));
   localStorage.setItem("ss:pauseKind", "belirsiz");
   assert.deepEqual(readPause(NOW), { until: NOW + 60_000, kind: "hour" });
+});
+
+// ---------- bagli profil runtime kapisi (v5.1/F4) ----------
+
+test("bagli profil devralmasi Pro kapisina tabidir, kayitli listeler korunur", () => {
+  const chrome = make({ id: "p1", name: "Tarayici", apps: ["chrome.exe"] });
+  const code = make({ id: "p2", name: "Kod", apps: ["code.exe"] });
+  const profiles = [chrome, code];
+  const snapshot = JSON.stringify(profiles);
+
+  assert.equal(boundProfile(false, profiles, "chrome.exe"), null, "free devralmaz");
+  assert.equal(boundProfile(false, profiles, "code.exe"), null, "free devralmaz");
+  assert.equal(boundProfile(true, profiles, "chrome.exe")?.id, "p1", "pro devralir");
+  assert.equal(boundProfile(true, profiles, "code.exe")?.id, "p2");
+  assert.equal(boundProfile(true, profiles, null), null);
+  assert.equal(boundProfile(true, profiles, "notepad.exe"), null);
+  assert.equal(JSON.stringify(profiles), snapshot, "listeler silinmez/degismez");
+});
+
+test("free kullanicinin eski fazla bagli uygulamalari silinmez", () => {
+  const surplus = make({ apps: ["chrome.exe", "code.exe", "vlc.exe", "spotify.exe"] });
+  const profiles = [surplus];
+  assert.equal(boundProfile(false, profiles, "vlc.exe"), null);
+  assert.deepEqual(profiles[0].apps, ["chrome.exe", "code.exe", "vlc.exe", "spotify.exe"]);
 });

@@ -643,3 +643,95 @@ export function shouldSample(
   const failedRecently = failedAt > 0 && now - failedAt < CAM_FAILED_RETRY_MS;
   return !failedRecently;
 }
+
+// ---------- monitör Kelvin sonucu (v5.1/F4, saf) ----------
+
+/**
+ * Rust `monitor_set_color_temp` dönüşü. `written.kelvin` **komut edilen**
+ * değerdir; DDC readback yapılmadığı için doğrulanmış okuma değildir.
+ */
+export type KelvinOutcome =
+  | { status: "written"; kelvin: number }
+  | { status: "deferred"; reason: string }
+  | { status: "unchanged"; kelvin: number; last_kelvin: number; reason: string }
+  | { status: "unsupported"; reason: string }
+  | { status: "failed"; reason: string };
+
+export interface KelvinDecision {
+  /** Bu istek "oturdu" sayılıyorsa önbelleğe yazılacak değer; yoksa null. */
+  cache: number | null;
+  /** Donanım yolu gerçekten uygulandı/uygulanmış sayıldı mı? */
+  hw: boolean;
+  /** Elle seçimde yazılımsal gamma yedeğine düşülmeli mi? */
+  fallback: boolean;
+  /** Sakin kullanıcı metni. */
+  note: string;
+  tone: "ok" | "warn" | "info";
+}
+
+/**
+ * Kelvin sonucunu iki yolun (otomatik tur + elle seçim) ortak kararına çevirir.
+ *
+ * - `written`: istenen (komut edilen) değer önbelleğe alınır. Gerçekleşen
+ *   (quantize edilmiş) değer önbelleğe alınsaydı aynı istek her turda yeniden
+ *   gönderilir, imkânsız istek döngüsü doğardı.
+ * - `unchanged`: monitör zaten hedefte; önbellek istenen değere çekilir, not
+ *   gerçek son K'yı söyler.
+ * - `deferred`: önbellek yok → doğal kadansla yeniden denenir. Elle seçimde
+ *   kullanıcı sonuç beklediği için yazılımsal gamma yedeği işaretlenir.
+ * - `unsupported`/`failed`: önbellek yok; elle seçimde yazılımsal yedeğe düş.
+ */
+export function kelvinDecision(
+  outcome: KelvinOutcome,
+  requested: number,
+  manual: boolean,
+): KelvinDecision {
+  switch (outcome.status) {
+    case "written":
+      return {
+        cache: requested,
+        hw: true,
+        fallback: false,
+        note: `monitör renk sıcaklığı ${outcome.kelvin} K yazıldı (sürücü kabulü; readback yok)`,
+        tone: "ok",
+      };
+    case "unchanged":
+      return {
+        cache: requested,
+        hw: true,
+        fallback: false,
+        note: `monitör zaten ${outcome.last_kelvin} K'de; yazma gerekmedi`,
+        tone: "ok",
+      };
+    case "deferred":
+      return {
+        cache: null,
+        hw: false,
+        fallback: manual,
+        note: manual
+          ? `monitör renk sıcaklığı ertelendi (${outcome.reason}); yazılımsal sıcak ton kullanıldı`
+          : `monitör renk sıcaklığı ertelendi (${outcome.reason}); sonraki turda yeniden denenecek`,
+        tone: manual ? "warn" : "info",
+      };
+    case "unsupported":
+      return {
+        cache: null,
+        hw: false,
+        fallback: manual,
+        note: manual
+          ? `monitör renk sıcaklığını desteklemiyor (${outcome.reason}); yazılımsal sıcak ton kullanıldı`
+          : `monitör renk sıcaklığını desteklemiyor (${outcome.reason})`,
+        tone: "warn",
+      };
+    case "failed":
+      return {
+        cache: null,
+        hw: false,
+        fallback: manual,
+        note: manual
+          ? `monitör renk sıcaklığı yazılamadı (${outcome.reason}); yazılımsal sıcak ton kullanıldı`
+          : `monitör renk sıcaklığı yazılamadı (${outcome.reason})`,
+        tone: "warn",
+      };
+  }
+}

@@ -272,6 +272,21 @@ export function restoreSeedProfiles(profiles: Profile[]): {
   return { profiles: next, added, appsRestored };
 }
 
+/**
+ * v5.1/F4: uygulamaya bağlı profil devralması Pro özelliğidir. Ücretsizde
+ * kayıtlı `apps` listeleri **silinmez** (kullanıcı lisansını yenilerse geri
+ * gelsin) ama ön plan devralması çalışmaz — eski Pro kayıtları free'ye
+ * düşünce sessizce profil uygulanmasın.
+ */
+export function boundProfile<T extends { apps: string[] }>(
+  pro: boolean,
+  profiles: readonly T[],
+  exe: string | null,
+): T | null {
+  if (!pro || !exe) return null;
+  return profiles.find((p) => (p.apps ?? []).includes(exe)) ?? null;
+}
+
 export function saveProfiles(profiles: Profile[]): void {
   writeJson(KEY_PROFILES, profiles);
 }
