@@ -23,7 +23,6 @@ import { warmthToKelvin } from "./engine";
 import {
   deltaDirection,
   explainNow,
-  freshness,
   freshnessText,
   shouldPulse,
 } from "./explain";
@@ -118,7 +117,8 @@ const MODE_DESC: Record<Mode, string> = {
   auto: "ışığı ölçer, kendisi karar verir",
   time: "saate göre",
   light: "ışığa göre",
-  fixed: "dokunma",
+  // Bağlı profil öndeyse mod profilden okunur; "dokunma" mutlak değildir.
+  fixed: "dokunma (bağlı profili izler)",
 };
 
 function pad2(n: number): string {
@@ -195,7 +195,10 @@ const SEARCH_WORDS: readonly string[][] = [
   ["hdr", "gece isigi", "night"],
   ["acilis", "otomatik baslat", "autostart"],
   ["animasyon", "hareket"],
-  ["monitor", "ekran", "harici", "dahili"],
+  // "ekran"/"monitor" BİLİNÇLİ olarak burada yok: neredeyse her kartta geçtiği
+  // için "harici" aramasını sıcak ton kutusuna köprüleyip gürültü üretiyordu.
+  // "harici"/"dahili" doğrudan metinde geçiyorsa zaten eşleşir.
+  ["harici", "dahili"],
 ];
 
 /** `texts` içine, içerdikleri sözcük gruplarının tüm eş anlamlılarını ekler. */
@@ -203,8 +206,11 @@ function withSynonyms(texts: readonly string[]): string[] {
   const folded = texts.map((t) => foldTr(t));
   const extra: string[] = [];
   for (const group of SEARCH_WORDS) {
-    const hit = group.some((word) => folded.some((t) => t.includes(word)));
-    if (hit) extra.push(...group);
+    // Terimleri de katla: "sıcaklık" gibi Türkçe harfli girdiler NFD'li
+    // metinle eşleşmeli; aksi halde grup eş anlamlıları hiç eklenmiyordu.
+    const terms = group.map((word) => foldTr(word));
+    const hit = terms.some((word) => folded.some((t) => t.includes(word)));
+    if (hit) extra.push(...terms);
   }
   return extra.length ? [...texts, ...extra] : [...texts];
 }
@@ -1289,8 +1295,7 @@ function effMode(): Mode {
  * 1) özel CSS değişkenlerini `documentElement`'e yaz (--sp-*, --panel-gap)
  * 2) `data-hero="calm"` ile eğri/okuma satırını gizle (CSS halleder)
  *
- * Değişkenler `:root`'a inline yazılır: şablon katmanı (`templates.css`)
- * sonra yüklenir ama inline style her zaman kazanır.
+ * Değişkenler `:root`'a inline yazılır; tek kimlik katmanı bunları tüketir.
  */
 export function applyDensity(d: string): void {
   const vars = densityVars(d as Density);
@@ -1483,12 +1488,70 @@ function renderHero(): void {
   renderHeroCurve();
 }
 
+interface CamFreshness {
+  state: "none" | "fresh" | "stale" | "error";
+  text: string;
+  title: string;
+}
+
+/**
+ * Kamera tazeliği — motorun GERÇEK kararından (`S.camFresh`, `S.lastCamError`).
+ * Sabit 90 sn eşiği kullanılmaz: kamera kadansı 5/15 dk olabilir; taze ölçüme
+ * "bayat" demek yanlış alarm olurdu.
+ */
+function camFreshness(now: number): CamFreshness {
+  const at = S.lastCam?.at ?? null;
+  if (at === null || !Number.isFinite(at) || at <= 0) {
+    return {
+      state: "none",
+      text: "ölçüm yok",
+      title: S.lastCamError
+        ? `Henüz taze kamera ölçümü yok. Son hata: ${S.lastCamError}`
+        : "Henüz kamera ölçümü yok; karar saat eğrisiyle veriliyor.",
+    };
+  }
+  if (S.camFresh) {
+    return {
+      state: "fresh",
+      text: freshnessText(at, now),
+      title: "Son ışık ölçümü — etkin kamera kadansı içinde taze.",
+    };
+  }
+  const ageText = freshnessText(at, now);
+  if (S.lastCamError) {
+    return {
+      state: "error",
+      text: `${ageText} · kamera okunamadı`,
+      title: `Son başarılı ölçüm ${ageText}. Kamera hatası: ${S.lastCamError}`,
+    };
+  }
+  // Taze kamera yok: elle seçilen kip ile zaman yedeğini ayır.
+  const mode = effMode();
+  const fallback =
+    mode === "light"
+      ? "zaman yedeği"
+      : mode === "time" || mode === "fixed"
+        ? "elle seçilen kip"
+        : "kadans dışı";
+  const fallbackTitle =
+    mode === "light"
+      ? "ışık kipinde taze kamera yok; karar zaman yedeğiyle veriliyor"
+      : mode === "time" || mode === "fixed"
+        ? "elle seçilen kip kamera beklemiyor; son ölçüm yalnız bilgi"
+        : "kamera kadansı dışında; karar taze ışıkla verilmiyor";
+  return {
+    state: "stale",
+    text: `${ageText} · ${fallback}`,
+    title: `Son ölçüm ${ageText}. ${fallbackTitle}.`,
+  };
+}
+
 /**
  * "Şu an ne oluyor" cümlesi + ölçüm tazeliği.
  *
  * Cümlenin kendisi `explain.ts` içinde (saf, testli); burada yalnız DOM'a
- * yazılıyor. Tazelik `S.lastCam.at` — kullanıcıya "ışık ne zaman ölçüldü"
- * bilgisi lazım (kamera aralığı 5 dakikaya çıkabilir).
+ * yazılıyor. Tazelik motorun `camFresh` kararından gelir; bayat örnek
+ * cümleye ışık iddiası olarak girmez.
  */
 function renderExplain(): void {
   const line = document.getElementById("explain-line");
@@ -1497,6 +1560,7 @@ function renderExplain(): void {
   const now = new Date();
   const pausedInMin =
     S.pauseUntil !== null ? Math.ceil((S.pauseUntil - Date.now()) / 60_000) : null;
+  const cam = S.camFresh ? S.lastCam : null;
 
   line.textContent = explainNow({
     locked: S.locked,
@@ -1506,8 +1570,8 @@ function renderExplain(): void {
     bound: S.boundName,
     hdrOn: S.hdrOn,
     warmMode: S.warmMode,
-    level: S.lastCam ? S.lastCam.level : null,
-    tone: S.lastCam ? S.lastCam.tone : null,
+    level: cam ? cam.level : null,
+    tone: cam ? cam.tone : null,
     hour: now.getHours(),
     minute: now.getMinutes(),
     target: S.targetPct,
@@ -1516,19 +1580,15 @@ function renderExplain(): void {
 
   const fresh = document.getElementById("fresh-line");
   const dot = document.getElementById("dot-fresh");
-  const lastAt = S.lastCam ? S.lastCam.at : null;
-  const state = freshness(lastAt, Date.now());
+  const state = camFreshness(Date.now());
   if (fresh) {
-    fresh.textContent = freshnessText(lastAt, Date.now());
-    fresh.classList.toggle("stale", state === "stale");
-    fresh.title =
-      state === "stale"
-        ? "Ölçüm 90 saniyeden eski — kamera meşgul olabilir"
-        : "Son ışık ölçümü";
+    fresh.textContent = state.text;
+    fresh.classList.toggle("stale", state.state === "stale" || state.state === "error");
+    fresh.title = state.title;
   }
   if (dot) {
-    dot.classList.toggle("fresh", state === "fresh");
-    dot.classList.toggle("stale", state === "stale");
+    dot.classList.toggle("fresh", state.state === "fresh");
+    dot.classList.toggle("stale", state.state === "stale" || state.state === "error");
   }
 }
 
@@ -1886,13 +1946,6 @@ function renderQuickbar(): void {
     : "-";
   renderDaySummary();
   el("clock").textContent = hhmm(new Date());
-  // v2.6: dergi şablonunun masthead tarihi. Yalnız o şablonda görünür
-  // (CSS `display`), ama içerik her şablonda doğru kalsın diye yazılır.
-  el("mast-date").textContent = new Intl.DateTimeFormat("tr-TR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date());
 }
 
 // ---------- sıcak ton bölümü ----------

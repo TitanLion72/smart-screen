@@ -321,6 +321,9 @@ export interface AppState {
   lastCountedCamAt: number | null;
   lastAct: number;
   lastAppliedBright: number;
+  /** `lastAppliedBright` gerçek bir okuma/yazımdan mı geldi? Açılış 0'ı
+   * "gerçek %0" gibi göstermemek için tray/flyout bu kapıyı kullanır. */
+  brightKnown: boolean;
   lastMeasureAt: number | null;
   /** Son kamera örneği. Bayat kalırsa yalnız eski veri; karara girmez. */
   lastCam: CamSample | null;
@@ -484,6 +487,7 @@ export const S: AppState = {
   lastCountedCamAt: null,
   lastAct: 0,
   lastAppliedBright: 0,
+  brightKnown: false,
   lastMeasureAt: null,
   lastCam: null,
   camFresh: false,
@@ -599,7 +603,9 @@ function scheduleStateEmit(): void {
     stateEmitTimer = null;
     stateEmitAt = Date.now();
     void emit("ss:state", {
-      brightness: Math.round(S.lastAppliedBright),
+      // Bilinmeyen parlaklık 0 olarak UYDURULMAZ: null = "henüz okunmadı".
+      // Gerçek 0 (ör. ekran kapalı) korunur; ayrım `brightKnown` ile yapılır.
+      brightness: S.brightKnown ? Math.round(S.lastAppliedBright) : null,
       target: S.targetPct !== null ? Math.round(S.targetPct) : null,
       theme: S.appliedKey ? S.appliedKey.split("|")[0] : null,
       mode: S.mode,
@@ -612,10 +618,10 @@ function scheduleStateEmit(): void {
       // beslenir. Alan yoksa tepsi işarete dokunmaz — yalan söylemesin.
       warmMode: S.warmMode,
       warmPercent: S.warmPercent,
-      // v2.7: flyout aynı şablonu/paleti giysin (disk de paylaşılıyor;
-      // bu alanlar anlık senkron için — ayar değişince beklemeden gider).
-      template: document.documentElement.dataset.template ?? null,
-      designTheme: document.documentElement.dataset.theme ?? null,
+      // Tazelik: flyout yalnız kısa bir not basar; karar taze örneğe dayanır.
+      camFresh: S.camFresh,
+      camAgeMs: S.lastCam ? Math.max(0, Date.now() - S.lastCam.at) : null,
+      lastCamError: S.lastCamError,
     }).catch(() => undefined);
   }, wait);
 }
@@ -1374,9 +1380,7 @@ export function diagReportText(): string {
       `${icon(c.status)} ${c.label}: ${c.detail}${c.hint ? ` — ${c.hint}` : ""}`,
     ),
     "",
-    `düzen: ${document.documentElement.dataset.template ?? "-"} · palet: ${
-      document.documentElement.dataset.theme ?? "-"
-    }`,
+    `tema: ${S.appliedKey ?? "-"} · öğrenilen: ${S.calibHint || "-"}`,
   ];
   return lines.join("\n");
 }
@@ -1712,6 +1716,7 @@ export function noteExternalBrightness(value: number): void {
   const v = Math.max(0, Math.min(100, Math.round(value)));
   if (!Number.isFinite(v)) return;
   S.lastAppliedBright = v;
+  S.brightKnown = true;
   // Flyout'tan gelen değişiklik BİZİM yazımımızdır: `lastWritten` güncellenmezse
   // döngü bunu "dış müdahale" sanıp 15 dk saygı penceresi açıyordu; kullanıcı
   // flyout'ta parlaklığı değiştirince otomasyon sessizce duruyordu.
@@ -1952,6 +1957,7 @@ async function gameBoostOn(tag: string, exe: string | null): Promise<void> {
       S.boostRestorePending = false;
       S.lastWritten = { value: applied, at: Date.now() };
       S.lastAppliedBright = applied;
+      S.brightKnown = true;
       boostOk();
       log(`oyun/video: parlaklık %${before} → %${applied} (${tag})`, "ok");
       // Açık niyet yazım sırasında geldiyse hemen geri al (finally'de).
@@ -2150,6 +2156,7 @@ async function reconcileBoostRestore(reason: string, explicit: boolean): Promise
       }
       S.lastWritten = { value: applied, at: Date.now() };
       S.lastAppliedBright = applied;
+      S.brightKnown = true;
       dropBoostOwnership();
       boostOk();
       log(`oyun/video bitti: parlaklık %${current} → %${applied} (${reason})`, "ok");
@@ -2540,6 +2547,7 @@ async function runTick(reason: TickReason): Promise<void> {
 
     // Parlaklık tur başına tek okunur (PLAN-v3 §11: tur başına ≤ 1 okuma).
     const current = await invoke<number>("brightness_get").catch(() => null);
+    if (current !== null && Number.isFinite(current)) S.brightKnown = true;
     let appliedNow = current ?? S.lastAppliedBright;
     // v3.5 (A1): boşta kalınca hedefi düşür. Yalnız otomatik modda ve
     // kilitli/dondurulmuş değilken — o durumlarda kullanıcı niyeti ya da
@@ -3177,7 +3185,10 @@ export async function applyMonitorBrightness(value: number): Promise<void> {
       if (id === S.monitorSel) S.monitorCtrlEnabled = true;
       // Dahili panel ayni donanimi kullaniyor: otomatik turun tabanini
       // guncelle ki bir sonraki dakika elle secim hemen geri almasin.
-      if (internal) S.lastAppliedBright = pct;
+      if (internal) {
+        S.lastAppliedBright = pct;
+        S.brightKnown = true;
+      }
       log(`${row ? row.info.name : id}: parlaklık %${pct}`, "ok");
       render();
     })

@@ -1,21 +1,17 @@
 <!doctype html>
 <!--
   ══════════════════════════════════════════════════════════════════════════
-  SÖZLEŞME v2.7 — smart-screen DOM sözleşmesi (şablon × palet)
+  SÖZLEŞME v5.1 — smart-screen DOM sözleşmesi (tek kimlik)
   ══════════════════════════════════════════════════════════════════════════
   Bu blok, `src/main.ts` + `src/panels.ts`'i yazacak ajanın tek kaynağıdır.
   Aşağıdaki her id bu dosyada TAM BİR KEZ bulunur; `el(id)` eksik id'de throw
   eder. Biçim:  #id | tür | amaç | etkileşim / beklenti
 
-  İKİ EKSEN (v2.6):
-  - `<html data-template>` = ŞABLON (bento · sahne · dergi · konsol) — geometri,
-    tipografi, gezinme biçimi. CSS: `src/templates.css`, JS: `panels.setTemplate`.
-  - `<html data-theme>`    = PALET (7 renk) — yalnız renk. CSS: `src/palette.css`.
-  İkisi serbestçe çarpılır; hiçbir bileşen kendi rengini seçmez.
-
-  v2.7: renk TEK kaynakta (`src/palette.css`; `styles.css` + `flyout.css`
-  onu @import eder). Şablon artık yalnız Durum'u değil Profiller / Geçmiş /
-  Ayarlar sayfalarının yerleşimini de giyer (`templates.css`) — DOM değişmez.
+  v5.1: çalışma anında görsel şablon/palet ekseni YOKTUR. Tek kimlik "optik
+  enstrüman"; renkler `src/styles.css` içindeki anlamlı token'lardan gelir.
+  Eski şablon/palet DOM katmanı ve ayrı şablon CSS'i kaldırıldı; diskte kalan
+  eski anahtarlar atıldır (okunmaz, silinmez). İşlevsel OpenCode teması
+  (`theme_set`) ve Windows uygulama teması (`appearance::apply`) korunur.
 
   GENEL KURALLAR
   - Sekme sırası: Durum · Profiller · Geçmiş · Ayarlar. `.tab` düğmeleri
@@ -45,7 +41,6 @@
       .tag-row > .tag-pill(> .tag-x) ... .tag-input      (tüm tag-editörler)
       .audit-row > .audit-name + .audit-mode + .audit-ratio + .badge + .audit-muted
                                                                    (#audit-list)
-      .swatch (aria-label + aria-pressed + data-accent)  (#accent-picker)
       #hist-panel içine düz <div> satırları → CSS zaman çizelgesine dönüştürür
   - Anahtarlar role="switch" + aria-checked, segment düğmeleri aria-pressed,
     slider'lar aria-label taşır. `#hero-status` aria-live="polite"dır.
@@ -56,7 +51,7 @@
 
   v4.0 — CANLI ÜRÜN EKLERİ
   - `#hero-activity` | div | "ne yaptım" satırı | `.on` görünür, 8 sn sonra
-    `.fade`. Olay `ss:activity`; `panels.renderActivity`. Dergi şablonunda gizli.
+    `.fade`. Olay `ss:activity`; `panels.renderActivity`.
   - Bildirim ayarları: `#voice-switch` (+`aria-checked`), `#voice-quiet`;
     anahtarlar `voiceNotify`/`voiceQuiet` localStorage'ına yazar, orchestr
     her olayda okur. Ayar ön eki `ss:` DEĞİL (getSetting/setSetting sarmalıyor).
@@ -73,7 +68,7 @@
     comfortable|compact]) → `ss:density`, inline `--sp-*/--panel-gap` +
     `html[data-density]`; `#hero-seg` (.seg-item[data-hero=full|calm]) →
     `ss:heroMode` + `html[data-hero]`. Karar `src/density.ts` (saf, testli).
-    Sade modda eğri/okuma `templates.css` sonundaki blokla gizlenir.  - İlk kullanım (3 adım): `#onboard` içinde `.onboard-step[data-step=
+    Sade modda eğri/okuma satırı `html[data-hero="calm"]` ile gizlenir.  - İlk kullanım (3 adım): `#onboard` içinde `.onboard-step[data-step=
     welcome|camera|first-read]`, ilerleme `.ob-dot[data-step-dot]`. Düğmeler
     `#onboard-next` · `#onboard-camera` / `#onboard-skip` · `#onboard-done`.
     Sonuç metinleri `#onboard-read`, `#onboard-ready`, `#onboard-cam-note`.
@@ -127,8 +122,8 @@
   #clock           | span.clock | canlı saat (header'da, dakikada bir)  | text ("21:04")
   #app-ver         | span       | sürüm numarası (üst şerit)            | text (örn "1.4.0")
   #toast-host      | div        | toast kapsayıcısı (BOŞ kap)           | toast.ts doldurur; elle dokunma
-  #onboard         | div.onboard | ilk açılış tanıtımı (yarı saydam overlay) | hidden = ss:onboarded "1"; Esc kapatır; açıkken kısayol çalışmaz
-  #onboard-done    | button.btn-primary | "Anladım, başlayalım"          | click → ss:onboarded=1 + overlay gizlenir
+  #onboard         | div.onboard[tabindex=-1] | ilk açılış tanıtımı (yarı saydam overlay) | hidden = ss:onboarded "1"; Esc yalnız bu oturum için kapatır (kurulum kalıcı iptal OLMAZ, sonraki açılışta geri gelir); açıkken kısayol çalışmaz
+  #onboard-done    | button.btn-primary | "Anladım, başlayalım"          | TEK kalıcı bitiş: click → ss:onboarded=1 + overlay gizlenir
   #onboard-title   | div.box-title | tanıtım başlığı ("smart-screen'e hoş geldin") | statik; overlay'in aria-labelledby hedefi
 
   ─────────────────────────── 1. DURUM (#page-panel) ───────────────────────────
@@ -151,18 +146,12 @@
   #hero-sub        | div        | YENİ: TEK satır özet — "Ulaşılmak istenen %30 · 06:00'da değişecek" | text (JS hedef + nextWarmthChange birleştirir)
   #why-line        | span       | neden satırı ("ölçüme göre akıyor" / "kilitli — dokunmuyoruz") | text
   #sub-bright      | div        | GERİYE UYUM: hedef satırı — hidden gelir, JS açmaz | text (panels.ts temizlenince kaldırılır)
-  #hero-curve      | svg        | YENİ: ışık→parlaklık→sarılık eğrisi (viewBox 0 0 264 84, aria-hidden) | dekoratif; JS günceller:
-                     kök data-* : data-now (dakika 0–1440), data-light / data-bright / data-warm (0–100).
-                     Geometri (gerçek): eksen y=82, üst sınır y=6.
-                     Noktalar: #hc-light, #hc-bright, #hc-warm (circle) — cx = now/1440×264,
-                     cy = 82 − değer/100×74. Yollar: #hc-light-path, #hc-bright-path, #hc-warm-path
-                     (path d, JS gün eğrisini yeniden çizer). Renkler CSS'te (.hc-light/.hc-bright/.hc-warm).
-  #hc-light        | circle     | YENİ: eğri üzerinde ışık noktası       | cx/cy (JS)
-  #hc-bright       | circle     | YENİ: eğri üzerinde parlaklık noktası  | cx/cy (JS)
-  #hc-warm         | circle     | YENİ: eğri üzerinde sarılık noktası    | cx/cy (JS)
-  #hc-light-path   | path       | YENİ: ışık eğrisi                      | d (JS)
-  #hc-bright-path  | path       | YENİ: parlaklık eğrisi                 | d (JS)
-  #hc-warm-path    | path       | YENİ: sarılık eğrisi                   | d (JS)
+  #hero-curve      | svg        | gizli uyumluluk eğrisi (viewBox 0 0 264 84, aria-hidden) | dekoratif; JS yazar, görsel olarak kullanılmaz:
+                     kök data-*: data-now (dakika 0–1440), data-warm (0–100).
+                     Geometri: eksen y=82, üst sınır y=6.
+  #hc-warm         | circle     | eğri üzerinde sarılık noktası          | cx/cy (JS)
+  #hc-warm-path    | path       | sarılık eğrisi                         | d (JS)
+  #hc-now-line     | line       | "şimdi" dikey çizgisi                  | x1/x2 (JS)
 
   #dot-light       | span.dot   | ışık durum noktası                     | className "dot " + cls (setDot)
   #st-light        | span       | ışık seviyesi ("zaman + dim/neutral")  | text + title
@@ -290,15 +279,10 @@
   #audit-list      | div        | kontrast sonuçları (JS üretir)         | .audit-row satırları
   #audit-refresh   | button     | "Yeniden ölç"                          | click → loadAudit()
   #gate-switch     | button.switch | "Okunaksız olanı otomatik seçimde engelle" | bindSwitch; aria-checked QA'da okunur
-  #theme-picker    | div.chips  | güvenli tema çipleri (JS üretir)       | çip click → pickTheme(); .active = appliedKey
-  #template-picker | div.design-picker | şablon kartları (JS üretir, 4)   | .design-card[data-template] click → setTemplate(); data-template <html>
-  #design-picker   | div.design-picker | palet kartları (JS üretir, 7)    | .design-card[data-design] click → setDesignTheme(); data-theme <html>
-  #appearance-box  | div.panel-box | Ayarlar > Görünüm (Gelişmiş dışında) | içinde şablon + palet + vurgu seçicileri
-  #mast-date       | span.mast-date | dergi şablonunun masthead tarihi | text ("Cuma 27 Ekim"); yalnız dergi'de görünür
-  #accent-picker   | div.accent-picker | vurgu rengi noktaları (JS üretir) | .swatch click → data-accent set
-                   |            | v2.9: ilk nokta "palette" = paletin KENDİ rengi (varsayılan); diğer seçimler PALET BAŞINA saklanır (ss:accents) — başka palette sızmaz
+  #theme-picker    | div.chips  | güvenli OpenCode tema çipleri (JS üretir) | çip click → pickTheme(); .active = appliedKey
+  #appearance-box  | div.panel-box | Ayarlar > Görünüm (Gelişmiş dışında) | yoğunluk, kadran modu, Windows/uygulama temaları
+
   #game-bright     | button.switch | "Oyun/video öndeyken parlaklık %100" | bindSwitch; varsayılan açık; kilit ekranında uygulanmaz
-  #auto-palette    | button.switch | "Günün rengi — saate göre kendisi seçsin" | bindSwitch; açılınca palet saat dilimine döner, elle seçim 10 dk korunur
   #app-theme-system| button.switch | "Windows teması" (Explorer/Başlat) | bindSwitch; açınca ss:appThemeSystem="1" + appearance_apply(mode,["system"]); kapatınca "0" (geri yazma yok)
   #app-theme-system-note | div.hint | Windows teması açıklaması      | statik metin
   #app-list        | div.app-list | algılanan uygulama satırları (JS üretir) | role="group" aria-live="polite"; .app-row satırları; boşken .hint "Algılanan uygulama yok"
@@ -344,7 +328,7 @@
   "text"=yalnız JS textContent · "hidden"=JS .hidden toggler.
   ══════════════════════════════════════════════════════════════════════════
 -->
-<html lang="tr" data-template="bento" data-theme="obsidyen">
+<html lang="tr">
   <head>
     <meta charset="UTF-8" />
     <link rel="stylesheet" href="/src/styles.css" />
@@ -364,7 +348,7 @@
          v3'e kadar tek ekrandı; kullanıcı uygulamanın ne yaptığını GÖRMEDEN
          kapatıyordu. Kamera reddedilirse akış kilitlenmez (saat modu).
          `ss:onboarded` YALNIZ son adımda yazılır. -->
-    <div class="onboard" id="onboard" role="dialog" aria-modal="true" aria-labelledby="onboard-title" hidden>
+    <div class="onboard" id="onboard" role="dialog" aria-modal="true" aria-labelledby="onboard-title" tabindex="-1" hidden>
       <div class="onboard-card">
         <div class="onboard-dots" aria-hidden="true">
           <span class="ob-dot on" data-step-dot="welcome"></span>
@@ -424,7 +408,6 @@
           <span class="ro"><span class="ro-k">mod</span><span id="mode-badge" class="ro-v">Hazırlanıyor</span></span>
           <span class="ro"><span class="ro-k">saat</span><span id="clock" class="ro-v mint">--:--</span></span>
         </div>
-        <span id="mast-date" class="mast-date" aria-hidden="true"></span>
         <nav class="nav" role="tablist" aria-label="Bölümler">
           <button type="button" class="tab" data-tab="panel" id="tab-panel" role="tab" aria-selected="true" aria-controls="page-panel">Durum</button>
           <button type="button" class="tab" data-tab="profiles" id="tab-profiles" role="tab" aria-selected="false" aria-controls="page-profiles">Profiller</button>
@@ -477,7 +460,6 @@
           <div class="durum-kadran">
             <div class="hero" id="hero-status" aria-live="polite">
               <div class="hero-glow" aria-hidden="true"></div>
-          <canvas class="hero-webgl" id="hero-webgl" aria-hidden="true" hidden></canvas>
 
           <svg class="dial" viewBox="0 0 340 340" aria-hidden="true">
             <g id="dial-rings"></g>
@@ -793,7 +775,7 @@
             <div class="seg seg-cards" id="mode-seg" role="group" aria-label="Çalışma biçimi"></div>
             <div class="hint">
               Akıllı: ışığı ölçer, kendisi karar verir · Işık: ışığa göre ·
-              Zaman: saate göre · Sabit: dokunma
+              Zaman: saate göre · Sabit: dokunma (bağlı profil öndeyse profili izler)
             </div>
             <div class="switch-line">
               <span>Işık varsayımı</span>
@@ -1051,7 +1033,7 @@
                   <button id="settings-import" class="btn-toggle" type="button">Yedekten geri yükle</button>
                   <button id="settings-reset" class="btn-toggle btn-danger" type="button">Ayarları sıfırla</button>
                 </div>
-                <span class="hint" id="settings-note">Profiller, paletler, listeler ve tüm tercihler tek dosyada.</span>
+                <span class="hint" id="settings-note">Profiller, listeler ve tüm tercihler tek dosyada.</span>
               </div>
 
               <div class="panel-box inner" id="lic-box">

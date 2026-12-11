@@ -389,10 +389,6 @@ body {
   flex: none;
 }
 
-.mast-date {
-  display: none;
-}
-
 .chassis {
   flex: 1 1 auto;
   min-height: 0;
@@ -1043,10 +1039,6 @@ input[type="range"]::-webkit-slider-thumb {
 
 /* Kadran genel ambiyansa renk yaymaz; mat çevre ve çukur kalır. */
 .hero-glow { display: none; }
-
-.hero-webgl {
-  display: none !important;
-}
 
 .dial {
   position: absolute;
@@ -2303,12 +2295,6 @@ details.advanced {
   box-shadow:
     0 0 0 2px var(--chassis),
     0 0 0 3px var(--live);
-}
-
-.design-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
 }
 
 /* ısı presets */

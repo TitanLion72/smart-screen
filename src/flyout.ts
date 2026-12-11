@@ -12,10 +12,14 @@
    - emit("ss:action", { action })  action ∈ measure | pause-1h |
      day-off | lock | open-main | brightness-set
    - listen("ss:state") -> { brightness?, theme?, mode?, pausedUntil?,
-     licensed?, hdr?, locked?, dayOff?, target? | targetPct? }
-     brightness null/geçersiz = bilinmeyen; gerçek 0 korunur.
+     licensed?, hdr?, locked?, dayOff?, target? | targetPct?,
+     camFresh?, camAgeMs?, lastCamError? }
+     brightness null/geçersiz = bilinmeyen; gerçek 0 korunur ve parlaklık
+     kontrolleri yalnız bilinen değerle açılır (bayat varsayımla yazılmaz).
      pausedUntil epoch ms; saniye (≤1e12) ve ISO string çözülür.
      locked/dayOff/target yoksa o alanlar güncellenmez.
+     camFresh=false ise tek satır "ölçüm N dk önce" notu düşer; "bayat"
+     denmez (kamera kadansı 5/15 dk olabilir).
    Slider sürüklenirken (document.activeElement === slider) ss:state
    yalnız yüzde metnini yazar; slider konumunu ezmez.
    ════════════════════════════════════════════════════════════════════ */
@@ -35,6 +39,9 @@ type SsState = {
   dayOff?: boolean | null;
   target?: number | null;
   targetPct?: number | null;
+  camFresh?: boolean | null;
+  camAgeMs?: number | null;
+  lastCamError?: string | null;
 };
 
 function el<T extends HTMLElement>(id: string): T {
@@ -54,8 +61,14 @@ const lockBtn = el<HTMLButtonElement>("fx-lock");
 const hdrEl = el<HTMLElement>("fx-hdr");
 const versionEl = el<HTMLElement>("fx-version");
 const errorEl = el<HTMLElement>("fx-error");
+const minusBtn = el<HTMLButtonElement>("fx-minus");
+const plusBtn = el<HTMLButtonElement>("fx-plus");
 
 let committed = 0; // son BAŞARILI brightness_set değeri (geri dönüş tabanı)
+let brightKnown = false; // gerçek okuma geldi mi? bilinmeyen 0 sayılmaz
+let targetPct: number | null = null; // ss:state hedefi; yoksa null
+let freshSuffix = ""; // kısa tazelik notu ("ölçüm 6 dk önce")
+let freshTitle = "";
 let pausedUntil = 0; // epoch ms; 0 = duraklatma yok
 let lastErr = "";
 let errTimer = 0;
@@ -70,6 +83,22 @@ const pctText = (v: number): string => `%${Math.round(v)}`;
 
 function setBrightText(v: number | null): void {
   brightEl.textContent = v === null ? UNKNOWN_BRIGHTNESS : pctText(v);
+}
+
+/** Parlaklık bilinmiyorsa hiçbir adım/slider yazmaz (bayat varsayım yok). */
+function setBrightAvailable(known: boolean): void {
+  brightKnown = known;
+  slider.disabled = !known;
+  minusBtn.disabled = !known;
+  plusBtn.disabled = !known;
+  if (!known) setBrightText(null);
+}
+
+function renderBrightSub(): void {
+  const targetText =
+    targetPct === null ? NO_TARGET : `ulaşılmak istenen ${pctText(targetPct)}`;
+  brightSub.textContent = freshSuffix ? `${targetText} · ${freshSuffix}` : targetText;
+  brightSub.title = freshTitle;
 }
 
 /** Yazma hataları görünür; aynı hata kısa süre içinde tekrar basılmaz. */
@@ -127,6 +156,8 @@ function updatePauseButton(): void {
 
 /** Tek yazma yolu: görsel anında güncellenir, hata olursa eski değere dönülür. */
 async function commitBrightness(value: number): Promise<void> {
+  // Bilinmeyen değerden yazma: slider varsayılanı (0/50) gerçek sanılmasın.
+  if (!brightKnown) return;
   const prev = committed;
   const next = clamp(Math.round(value), 0, 100);
   slider.value = String(next);
@@ -162,6 +193,7 @@ function applyState(s: SsState): void {
   if (s.brightness !== undefined) {
     if (isFinitePct(s.brightness)) {
       const v = clamp(Math.round(s.brightness), 0, 100);
+      setBrightAvailable(true);
       if (document.activeElement === slider) {
         // kullanıcı sürüklerken yalnız yüzde metni; slider konumu ezilmez
         setBrightText(v);
@@ -172,8 +204,8 @@ function applyState(s: SsState): void {
       }
     } else {
       // Açıkça bilinmeyen brightness eski sayıyı göstermek için korunmaz;
-      // slider'ın konumu ve son başarılı değer ayrıca uydurma oluşturulmaz.
-      setBrightText(null);
+      // slider/adım kontrolleri de kapanır — bayat değerden yazılmaz.
+      setBrightAvailable(false);
     }
   }
   if (s.theme !== undefined) dotEl.title = s.theme ?? "";
@@ -189,14 +221,32 @@ function applyState(s: SsState): void {
   if (typeof s.hdr === "boolean") hdrEl.hidden = !s.hdr;
 
   if (s.target !== undefined || s.targetPct !== undefined) {
-    const target = isFinitePct(s.target)
+    targetPct = isFinitePct(s.target)
       ? s.target
       : isFinitePct(s.targetPct)
         ? s.targetPct
         : null;
-    brightSub.textContent =
-      target === null ? NO_TARGET : `ulaşılmak istenen ${pctText(target)}`;
   }
+
+  // Kısa tazelik notu: motorun gerçek kamera kararından. "bayat" demeyiz;
+  // kadans 5/15 dk olabildiği için yalnız yaş + hata/hazır bilgisi verilir.
+  if (typeof s.camFresh === "boolean") {
+    if (s.camFresh) {
+      freshSuffix = "";
+      freshTitle = "Işık ölçümü taze.";
+    } else if (typeof s.lastCamError === "string" && s.lastCamError.trim()) {
+      freshSuffix = "kamera okunamadı";
+      freshTitle = `Son kamera hatası: ${s.lastCamError.trim()}`;
+    } else if (isFinitePct(s.camAgeMs) && s.camAgeMs > 0) {
+      const min = Math.max(1, Math.round(s.camAgeMs / 60_000));
+      freshSuffix = `ölçüm ${min} dk önce`;
+      freshTitle = "Taze kamera örneği yok; karar son ölçümle değil.";
+    } else {
+      freshSuffix = "ölçüm eski";
+      freshTitle = "Taze kamera örneği yok.";
+    }
+  }
+  renderBrightSub();
 
   if (typeof s.licensed === "boolean") {
     document.documentElement.dataset.licensed = s.licensed ? "1" : "0";
@@ -208,10 +258,10 @@ function applyState(s: SsState): void {
 slider.addEventListener("input", () => setBrightText(Number(slider.value)));
 slider.addEventListener("change", () => void commitBrightness(Number(slider.value)));
 
-el<HTMLButtonElement>("fx-minus").addEventListener("click", () =>
+minusBtn.addEventListener("click", () =>
   void commitBrightness(Number(slider.value) - 10),
 );
-el<HTMLButtonElement>("fx-plus").addEventListener("click", () =>
+plusBtn.addEventListener("click", () =>
   void commitBrightness(Number(slider.value) + 10),
 );
 
@@ -244,12 +294,13 @@ async function boot(): Promise<void> {
     if (isFinitePct(v)) {
       committed = clamp(Math.round(v), 0, 100);
       slider.value = String(committed);
+      setBrightAvailable(true);
       setBrightText(committed); // gerçek 0 dahil; bilinmeyen sayı üretilmez
     } else {
-      setBrightText(null);
+      setBrightAvailable(false);
     }
   } catch (err) {
-    setBrightText(null);
+    setBrightAvailable(false);
     showError(String(err));
   }
 }
@@ -277,6 +328,7 @@ void listen<SsState>("ss:state", (ev) => applyState(ev.payload)).catch((err) =>
   showError(String(err)),
 );
 
+setBrightAvailable(false); // ilk gerçek okuma gelene kadar yazma kapalı
 updatePauseButton();
 void boot();
 window.setInterval(updatePauseButton, 30_000); // kalan dakika etiketi tazelenir

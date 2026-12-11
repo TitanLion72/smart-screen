@@ -6,11 +6,11 @@
   #fx-dot        | span.dot   | durum noktası                              | —
   #fx-mode       | span.badge | kip rozeti (Oto/Işık/Saat/Sabit)           | text
   #fx-close      | button     | kapat (aria-label "Kapat")                 | click → invoke("flyout_hide")
-  #fx-bright     | div        | parlaklık yüzdesi; bilinmiyorsa "%-"       | text
-  #fx-bright-sub | div        | hedef yüzdesi; hedef yoksa açıklama        | text
-  #fx-minus      | button     | parlaklığı 10 azalt                        | click → brightness_set, 0-100 kelepçe
-  #fx-slider     | input range| parlaklık 0-100                            | input → anlık metin; change → invoke("brightness_set")
-  #fx-plus       | button     | parlaklığı 10 artır                        | click → brightness_set, 0-100 kelepçe
+  #fx-bright     | div        | parlaklık yüzdesi; bilinmiyorsa "%-"       | text (gerçek %0 korunur)
+  #fx-bright-sub | div        | hedef yüzdesi; hedef yoksa açıklama        | text; taze değilse kısa "ölçüm N dk önce" notu
+  #fx-minus      | button     | parlaklığı 10 azalt                        | click → brightness_set, 0-100 kelepçe; bilinmiyorsa disabled
+  #fx-slider     | input range| parlaklık 0-100                            | input → anlık metin; change → invoke("brightness_set"); bilinmiyorsa disabled
+  #fx-plus       | button     | parlaklığı 10 artır                        | click → brightness_set, 0-100 kelepçe; bilinmiyorsa disabled
   #fx-measure    | button     | Şimdi yeniden ayarla                       | emit("ss:action", { action: "measure" }) + hide
   #fx-pause      | button     | Duraklat / Devam et                        | emit pause-1h; aria-pressed + .active
   #fx-dayoff     | button     | Bugün                                       | emit day-off; aria-pressed + .active

@@ -319,6 +319,17 @@ body {
   transform: scale(0.97);
 }
 
+.fx-step:disabled,
+.fx-slider-row input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fx-step:disabled:hover {
+  background: var(--hair-soft);
+  border-color: var(--border-standard);
+}
+
 /* Range görsel track'i küçük olsa da pointer hedefi 32px kalır. */
 input[type="range"] {
   flex: 1 1 auto;
