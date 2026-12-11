@@ -1141,10 +1141,7 @@ export async function toggleReading(): Promise<void> {
       await applyWarmth();
       if (prev?.themeKey) {
         const [name, mode] = prev.themeKey.split("|");
-        if (name) {
-          await invoke("theme_set", { name, mode: mode || null });
-          S.appliedKey = prev.themeKey;
-        }
+        if (name) await writeTheme(name, mode || null);
       }
       if (prev) await setAnimations(prev.animations, true);
       log("okuma profili kapandı", "ok");
@@ -1170,6 +1167,37 @@ export async function setAnimations(enabled: boolean, quiet = false): Promise<vo
 
 // ---------- tema + risk + kontrast ----------
 
+/**
+ * v5.1/F4 fix: tema yazımları **gerçek invoke** sırasında FIFO'ya alınır.
+ * Yalnız onay (`.then`) sırasını değil, diske giden yazımların sırasını da
+ * garanti eder: `spawn_blocking` havuzu Rust kilidini FIFO almadığı için eski
+ * bir yazım yeni seçimden sonra commit edebiliyordu.
+ *
+ * - Kuyruk reddedilen yazımdan sonra da yaşar; eski hata sonrakini bozmaz.
+ * - `appliedKey`/`lastThemeAt` yalnız başarılı yazımdan sonra güncellenir.
+ * - `themeAckSeq`, `refresh()`'in bayat `theme_get` okumasını ayırt eder.
+ */
+let themeQueue: Promise<unknown> = Promise.resolve();
+let themeWriteSeq = 0;
+let themeAckSeq = 0;
+
+function writeTheme(name: string, mode: string | null): Promise<void> {
+  const key = `${name}|${mode ?? ""}`;
+  const seq = ++themeWriteSeq;
+  const run = themeQueue.then(() => invoke("theme_set", { name, mode }));
+  // Hata yutulur: kuyruk zinciri kopmaz, sonraki yazım yine sıraya girer.
+  themeQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run.then(() => {
+    if (seq < themeAckSeq) return; // daha yeni onay zaten kazandı
+    themeAckSeq = seq;
+    S.appliedKey = key;
+    S.lastThemeAt = Date.now();
+  });
+}
+
 async function pushUndo(currentName: string, currentValue: number): Promise<void> {
   const [, tmode] = await invoke<[string, string | null]>("theme_get").catch(
     () => [currentName, ""] as [string, string],
@@ -1191,9 +1219,7 @@ export async function pickTheme(
     if (S.appliedKey) {
       await pushUndo(S.appliedKey.split("|")[0], current);
     }
-    await invoke("theme_set", { name, mode: themeMode });
-    S.appliedKey = `${name}|${themeMode}`;
-    S.lastThemeAt = Date.now();
+    await writeTheme(name, themeMode);
     S.pendingKey = null;
     S.pendingCount = 0;
     S.lastPendingNote = null;
@@ -1219,7 +1245,13 @@ export async function undo(): Promise<void> {
   // v5.1/F4: bekleyen log temizlemesi profil geri almasından önce gelir.
   const logUndo = S.logUndo;
   if (logUndo) {
-    await restoreLogs(logUndo.token);
+    const result = await restoreLogs(logUndo.token);
+    if (result === "retry") {
+      // Anahtar korunur; kullanıcı aynı işlemi yeniden deneyebilsin.
+      toast.action("Kayıtlar geri getirilemedi", {
+        action: { label: "Yeniden dene", onAct: () => void undo() },
+      });
+    }
     return;
   }
   const prev = S.undoStack.pop();
@@ -1229,11 +1261,9 @@ export async function undo(): Promise<void> {
     return;
   }
   try {
-    await invoke("theme_set", { name: prev.name, mode: prev.mode || null });
+    await writeTheme(prev.name, prev.mode || null);
     await invoke("brightness_set", { value: Math.round(prev.value) });
     S.lastWritten = { value: Math.round(prev.value), at: Date.now() };
-    S.appliedKey = `${prev.name}|${prev.mode}`;
-    S.lastThemeAt = Date.now();
     S.pendingKey = null;
     S.pendingCount = 0;
     log(`geri alındı: ${prev.name}`, "ok");
@@ -1657,9 +1687,14 @@ export async function refresh(current?: number): Promise<void> {
   try {
     const bright = current ?? (await invoke<number>("brightness_get"));
     S.lastAppliedBright = bright;
+    // v5.1/F4 fix: okuma sırasında daha yeni bir yazım onaylandıysa bayat
+    // `theme_get` sonucu `appliedKey`'i ezmez (disk ile UI çelişmesin).
+    const ackBefore = themeAckSeq;
     const [name, themeMode] = await invoke<[string, string | null]>("theme_get");
-    S.appliedKey = `${name}|${themeMode ?? ""}`;
-    void updateRisk(name, themeMode);
+    if (themeAckSeq === ackBefore) {
+      S.appliedKey = `${name}|${themeMode ?? ""}`;
+      void updateRisk(name, themeMode);
+    }
   } catch (e) {
     console.error("refresh:", e);
     log("durum okunamadı: " + String(e), "bad");
@@ -2570,9 +2605,7 @@ async function runTick(reason: TickReason): Promise<void> {
           });
       if (gate.ok) {
         if (S.appliedKey) await pushUndo(S.appliedKey.split("|")[0], appliedNow);
-        await invoke("theme_set", { name, mode: themeMode });
-        S.appliedKey = key;
-        S.lastThemeAt = Date.now();
+        await writeTheme(name, themeMode);
         S.lastGateWarn = "";
         S.lastPendingNote = null;
         resetPending();
@@ -2895,7 +2928,9 @@ export async function clearLogs(): Promise<ClearLogsResult> {
     log("kayıtlar temizlendi", "ok");
     return "cleared";
   } catch (e) {
-    S.logUndo = null;
+    // v5.1/F4 fix: Rust'ta başarısız temizleme önceki geri alma yuvasını
+    // DEĞİŞTİRMEZ. Önceki geçerli anahtarı burada düşürmek onu erişilemez
+    // kılardı; başarılı temizleme zaten `S.logUndo`'yu yenisiyle değiştirir.
     log("temizlenemedi: " + String(e), "bad");
     return "failed";
   } finally {
@@ -2903,25 +2938,45 @@ export async function clearLogs(): Promise<ClearLogsResult> {
   }
 }
 
+export type RestoreLogsResult = "restored" | "retry" | "stale" | "busy";
+
 /**
  * Yalnız güncel (henüz tüketilmemiş) anahtarı geri alır. Eski/yeni temizleme
  * tarafından düşürülmüş anahtar "şu anki işlem" gibi sunulmaz.
+ *
+ * Rust sözleşmesi: geçersiz/kullanılmış anahtar hatası anahtarı zaten tüketmiş
+ * sayılır; **geçici I/O hatasında anahtar korunur** ve tekrar denenebilir.
+ * Bu yüzden yalnız açıkça geçersiz anahtar düşürülür.
  */
-export async function restoreLogs(token: number): Promise<boolean> {
-  if (S.logClearing) return false;
-  if (!S.logUndo || S.logUndo.token !== token) return false;
+export async function restoreLogs(token: number): Promise<RestoreLogsResult> {
+  if (S.logClearing) return "busy";
+  if (!S.logUndo || S.logUndo.token !== token) return "stale";
   S.logClearing = true;
   try {
     await invoke("log_restore_undo", { token });
     if (S.logUndo?.token === token) S.logUndo = null;
     await loadHistory();
     log("kayıtlar geri getirildi", "ok");
-    return true;
+    return "restored";
   } catch (e) {
-    // Tek kullanımlık anahtar tükendi/başka temizlemeyle geçersizleşti.
-    if (S.logUndo?.token === token) S.logUndo = null;
-    log("kayıtlar geri getirilemedi: " + String(e), "warn");
-    return false;
+    const msg = String(e);
+    const text = msg.toLocaleLowerCase("tr");
+    const invalid =
+      text.includes("gecersiz") ||
+      text.includes("geçersiz") ||
+      text.includes("kullanilmis") ||
+      text.includes("kullanılmış") ||
+      text.includes("invalid") ||
+      text.includes("already");
+    if (invalid) {
+      // Kesin: anahtar kullanılmış/başka temizlemeyle geçersizleşmiş.
+      if (S.logUndo?.token === token) S.logUndo = null;
+      log("kayıtlar geri getirilemedi (anahtar geçersiz): " + msg, "warn");
+      return "stale";
+    }
+    // Geçici hata: anahtar korunur, kullanıcıya yeniden deneme sunulur.
+    log("kayıtlar geri getirilemedi, yeniden denenecek: " + msg, "warn");
+    return "retry";
   } finally {
     S.logClearing = false;
   }
@@ -3383,13 +3438,6 @@ export function toggleLock(): void {
   void refresh();
 }
 
-/**
- * v5.1/F4: async tema yazımlarının sıra numarası. Üst üste profil seçimi/
- * kaydı olursa yalnız **en son** isteğin onayı `appliedKey` ve başarı
- * bildirimine dönüşür; eski tamamlanma yeni seçimi ezmez.
- */
-let profileApplySeq = 0;
-
 export function applyProfile(p: Profile): void {
   S.activeId = p.id;
   saveActiveId(S.activeId);
@@ -3400,16 +3448,11 @@ export function applyProfile(p: Profile): void {
   setSetting("source", S.source);
   setSetting("brightOffset", String(S.offset));
   const key = `${p.theme}|${p.themeMode}`;
-  const seq = ++profileApplySeq;
   // `appliedKey`, "uygulandı" logu ve toast YALNIZ yazma onaylanınca
-  // güncellenir. Eskiden promise beklenmeden yazılıyordu: `cli.json`
-  // yok/bozuksa arayüz ve disk log uygulanmamış temayı "uygulanmış"
-  // gösteriyor, dwell de yanlış hesaplanıyordu.
-  void invoke("theme_set", { name: p.theme, mode: p.themeMode })
+  // güncellenir; yazımlar FIFO olduğu için geç biten eski istek yenisini
+  // ezmez. `cli.json` yok/bozuksa arayüz uygulanmamış temayı göstermez.
+  void writeTheme(p.theme, p.themeMode)
     .then(() => {
-      if (seq !== profileApplySeq) return; // daha yeni istek kazandı
-      S.appliedKey = key;
-      S.lastThemeAt = Date.now();
       void diskLog(`profil ${p.name}`, 0, S.lastAppliedBright, key);
       log(`profil uygulandı: ${p.name}`, "ok");
       // duzeltme v2.2 (D): başarı toast'ı da onaydan sonra.
@@ -3417,7 +3460,6 @@ export function applyProfile(p: Profile): void {
       render();
     })
     .catch((e) => {
-      if (seq !== profileApplySeq) return;
       // Önceki `appliedKey` korunur: başarısız yazım "uygulandı" sayılmaz.
       log("tema değişmedi: " + String(e), "bad");
       toast.err(`"${p.name}" profil teması uygulanamadı`, { detail: String(e) });
@@ -3452,18 +3494,10 @@ export function saveDraft(name: string, apps: string[]): void {
     setSetting("mode", S.mode);
     setSetting("source", S.source);
     setSetting("brightOffset", String(S.offset));
-    const key = `${S.draft.theme}|${S.draft.themeMode}`;
     const name = S.draft.name;
-    const seq = ++profileApplySeq;
-    void invoke("theme_set", { name: S.draft.theme, mode: S.draft.themeMode })
-      .then(() => {
-        if (seq !== profileApplySeq) return; // daha yeni seçim/kayıt kazandı
-        S.appliedKey = key;
-        S.lastThemeAt = Date.now();
-        render();
-      })
+    void writeTheme(S.draft.theme, S.draft.themeMode)
+      .then(() => render())
       .catch((e) => {
-        if (seq !== profileApplySeq) return;
         // Önceki `appliedKey` korunur; kayıt başarısı tema yazımını garanti etmez.
         log("tema değişmedi: " + String(e), "bad");
         toast.err(`"${name}" profil teması uygulanamadı`, { detail: String(e) });

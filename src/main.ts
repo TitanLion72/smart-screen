@@ -520,6 +520,22 @@ window.addEventListener("DOMContentLoaded", () => {
   // ---------- Geçmiş ----------
   el("hist-refresh").addEventListener("click", () => void O.loadHistory());
   el("log-clear-btn").addEventListener("click", () => {
+    // Geçici I/O hatasında anahtar korunur: tek atımlık toast kapansa da
+    // yeniden deneme toast'ı yeniden kurulur (erişilebilir yüzey kalır).
+    const runRestore = (token: number): void => {
+      void O.restoreLogs(token).then((result) => {
+        if (result === "restored") {
+          toast.ok("Kayıtlar geri getirildi");
+        } else if (result === "retry") {
+          toast.action("Kayıtlar geri getirilemedi", {
+            action: { label: "Yeniden dene", onAct: () => runRestore(token) },
+          });
+        } else if (result === "stale") {
+          toast.info("Geri alma artık geçerli değil");
+        }
+        // "busy": başka işlem sürüyor; sessizce bekle.
+      });
+    };
     // v5.1/F4: temizleme + snapshot Rust'ta atomik. Geri al yalnız sunucunun
     // tek kullanımlık anahtarıyla; renderer satır kopyalayıp yeniden yazmaz.
     void O.clearLogs().then((result) => {
@@ -529,11 +545,7 @@ window.addEventListener("DOMContentLoaded", () => {
         toast.action("Kayıtlar temizlendi", {
           action: {
             label: "Geri al",
-            onAct: () => {
-              void O.restoreLogs(token).then((ok) => {
-                if (ok) toast.ok("Kayıtlar geri getirildi");
-              });
-            },
+            onAct: () => runRestore(token),
           },
         });
       } else if (result === "empty") {
