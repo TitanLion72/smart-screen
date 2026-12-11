@@ -1,4 +1,30 @@
-# HANDOFF - smart-screen (güncel: v3.9.1, 2026-12-01)
+# HANDOFF - smart-screen (güncel: v5.1.0 hazırlığı, 2026-12-11)
+
+## v5.1.0 sürüm/CI/doküman hazırlığı (2026-12-11)
+
+- Bu iş `work/smart-screen-v5.1-release-meta` dalında, `67c114a` tabanında
+  yürüdü; uygulama kaynağı, görsel/QA dalları ve Winget/hash dosyaları bu dalda
+  değişmedi. Sürüm yalnız metadata + doküman olarak 5.1.0'a çekildi.
+- `tools/check-version.mjs` tek kaynağı `package.json` kabul eder; npm lock'un
+  iki kök alanı, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` ve CHANGELOG
+  başlığı eşleşmezse exit 1 verir. Eksik/okunamayan alan da kırmızıdır.
+  `npm run verify` bu kapıyı içerir. CI'daki `version` işi etiketi yalnız
+  `GITHUB_REF_TYPE=tag` olayında denetler; dal adı etiket sayılmaz.
+- Windows CI'ya `browser` işi eklendi: kök `npm ci`, mevcut birim/token/güvenlik
+  kontrolleri, derleme, `qa` içinde kilitli `npm ci`, yerel Playwright ile
+  Chromium kurulumu ve `node run.mjs`. İş read-only (`contents: read`) kalır;
+  mevcut `rust`, `audit`, `frontend` işleri korunur.
+- README/AGENTS onaylı **optik enstrüman** yönüne çekildi: üst çubukta dört
+  Türkçe sekme, Durum'da kadran/ray, gruplu Ayarlar; çalışma anında palet/şablon
+  ve `scene.ts` yok, işlevsel OpenCode/Windows tema uygulaması korunuyor.
+- U2 (palet/şablon/scene emekliliği) ve Q1 (gerçek tıklama QA) bu metadata
+  dalında birleşmiş değildir. Bu yüzden eski QA'yı "v5.1 PASS" diye sunma;
+  nihai doğrulama Task 9 + build birleşmesinden sonra tam ağaçta koşulur.
+- Eski 3.6.x Winget ağacı ve izlenen `latest.json` yayınlanmış metadata'dır.
+  Gerçek imzalı 5.1.0 artifact hazır olmadan yeni manifest/hash/updater kaydı
+  uydurulmaz; bu dalda yayın/tag/push yapılmadı. Yetkili yayın R1 kapısındadır.
+- CHANGELOG'daki 5.1.0 başlığı "hazırlık — yayınlanmadı" der; sürüm notu
+  üretimi ve yayın ayrı kapıdır.
 
 ## ⚠️ KURAL (2026-10-26, acı deneyimle): ARAYÜZ GÖRMEDEN YAYIN YOK
 

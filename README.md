@@ -5,9 +5,10 @@ Oyun / video / PDF açıkken veya kilitliyken hiçbir şeye dokunmaz. Göz sağl
 20-20-20 hatırlatması, gece parlaklık tavanı, okuma profili, sıcak ton.
 
 - Platform: Windows (Tauri v2, Rust backend, vanilla TS frontend)
-- Tek pencere, serbest boyutlandırılabilir (min 760×600): alt dock + dört bölüm
-  (**Durum / Profiller / Geçmiş / Ayarlar**)
-- Yayınlar: [GitHub Releases](https://github.com/TitanLion72/smart-screen/releases) (v0.1.0 → v3.1.0)
+- Tek pencere, serbest boyutlandırılabilir (min 760×600): üst çubukta dört
+  Türkçe sekme (**Durum / Profiller / Geçmiş / Ayarlar**)
+- Yayınlar: [GitHub Releases](https://github.com/TitanLion72/smart-screen/releases)
+  (v0.1.0 → v3.6.2; v5.1.0 hazırlık aşamasında, yayınlanmadı)
 
 ## Kurulum (kullanıcı)
 
@@ -33,16 +34,17 @@ bozulmaz (sert bir test var).
 
 ## Günlük kullanım (kısa)
 
-Arayüz **tek sahne**: gezinme ekranın alt ortasındaki cam dock'ta (Durum · Profiller ·
-Geçmiş · Ayarlar). Sekmeler arasında fareyle tıklayabilir ya da ok tuşlarını
-kullanabilirsin.
+Arayüz **tek pencere**: dört sekme üst çubuktadır (Durum · Profiller · Geçmiş ·
+Ayarlar). Sekmeler arasında fareyle tıklayabilir ya da ok tuşlarını
+kullanabilirsin. Ayarlar içinde Ekran · Otomasyon · Görünüm · Sistem grupları
+arasında geçiş yapılır.
 
 | Bölüm | Ne işe yarar |
 |---|---|
 | **Durum** | Merkezdeki büyük rakam gerçek parlaklık; altında ulaşılmak istenen değer ve sonraki değişim saati, **neden böyle** satırı, ışık→parlaklık→sarılık eğrisi (canlı); monitör satırları; otomatik ayar seçici (**Açık / 1 saat / Bugün / Kilitli**); son olaylar; güncelleme varsa band |
 | **Profiller** | İş/Film gibi paketler; kart tıklayınca yalnız düzenlenir, uygulamak için ayrı **Uygula**; kaydedilmemiş değişiklik "Kaydedilmedi" ile gösterilir; bir profili uygulama listesine bağlayabilirsin (`code.exe` gibi) |
 | **Geçmiş** | Bugünün özeti + 12 saatlik grafik + **insan dilinde** zaman çizelgesi ("18:40 · akşam temasına geçildi · %42") |
-| **Ayarlar** | Çalışma biçimi, **ekran rengi sıcaklığı (Kelvin)**, ekranı sarılaştırma, gece koruması, 20-20-20 mola, okuma profili, uygulama listeleri; **Görünüm**'de 4 şablon × 12 palet, "Günün rengi" ve **uygulama temaları** (Windows sistemi + Windows Terminal / VS Code / Sublime / Zed / Obsidian); **Kontrol**'de tek tıkla sistem tanılaması (Windows gece ışığı dâhil); **Gelişmiş** altında okunabilirlik denetimi, **yedekleme** (ayarları dışa/içe aktar, sıfırla), Windows açılışında başlat, lisans ve Hakkında |
+| **Ayarlar** | Gruplu düzen (Ekran · Otomasyon · Görünüm · Sistem): çalışma biçimi, **ekran rengi sıcaklığı (Kelvin)**, ekranı sarılaştırma, gece koruması, 20-20-20 mola, okuma profili, uygulama listeleri; **Görünüm**'de yoğunluk ve **uygulama temaları** (Windows sistemi + Windows Terminal / VS Code / Sublime / Zed / Obsidian); **Kontrol**'de tek tıkla sistem tanılaması (Windows gece ışığı dâhil); **Gelişmiş** altında okunabilirlik denetimi, **yedekleme** (ayarları dışa/içe aktar, sıfırla), Windows açılışında başlat, lisans ve Hakkında |
 
 İlk açılışta üç maddelik kısa bir tanıtım çıkar (kamera, otomatiğin sınırları,
 verinin cihazda kaldığı); "Anladım" deyince bir daha görünmez.
@@ -55,12 +57,12 @@ Her eylem geri bildirim verir: kaydet/sil/etkinleştir gibi işlemlerde **toast*
 silme ve kayıt temizlemede **Geri al** sunulur; yalnız kaydırıcı ve anında görünen
 değişiklikler sessizdir.
 
-**Görsel dil:** 4 yerleşim şablonu (bento / sahne / dergi / konsol) × 12 palet
-(obsidyen, gece, orman, gül, okyanus, lavanta, gün batımı, grafit, fildişi, kâğıt,
-kum, buz). Her paletin kendi vurgu rengi vardır; istersen **"Günün rengi"** saat
-dilimine göre kendisi seçer (elle seçim 10 dk korunur). Katmanlı derinlik (hero
-katmanları farklı düzlemlerde), imlece hafif tepki veren paralaks. Hareket azaltma
-(`prefers-reduced-motion`) açıksa paralaks ve geçiş animasyonları kapanır.
+**Görsel dil:** tek kimlikli **optik enstrüman** yerleşimi — üst çubukta dört
+Türkçe sekme, Durum'da kadran ve geniş ray, gruplu Ayarlar. Çalışma anında
+görsel palet/şablon seçici yoktur; eski kayıtlı palet/şablon anahtarları yalnız
+atıl kalır. İşlevsel OpenCode/Windows tema uygulaması ve Ayarlar → Görünüm'deki
+uygulama temaları korunur. Hareket azaltma (`prefers-reduced-motion`) açıksa
+geçiş animasyonları kapanır.
 
 **Tepsi (tray):** sol tık **hızlı panel**i açar (parlaklık, hızlı eylemler, Ayarlar);
 sağ tık menüsünde: durum başlığı (`smart-screen · %28 · ss-dusk · otomatik`),
@@ -171,7 +173,7 @@ başlatma, lisans ve günlük tek tıkla ölçülür. Her satırda durum ve sade
 sorunlu satırda "ne yapmalı" ipucu bulunur.
 
 **"Raporu kopyala"** düz metin raporu panoya yazar (sürüm, işletim sistemi, tarih,
-satırlar, o anki düzen/palet). Raporda Pro lisans e-postası görünebilir; herkese açık
+satırlar, o anki çalışma biçimi/tema). Raporda Pro lisans e-postası görünebilir; herkese açık
 bir yere yapıştırmadan önce kontrol et.
 
 **"Günlüğü aç"** `smart-screen.log` dosyasını varsayılan editörde açar; dosya henüz
@@ -248,10 +250,16 @@ npm.cmd install        # bağımlılıklar
 npm.cmd run tauri dev  # dev pencere
 
 # Testler
-npm.cmd test                       # karar motoru + store (25)
-cd src-tauri; cargo test; cd ..    # backend (219 + 2 canlı test; `-- --ignored` sürücü testi)
+npm.cmd test                       # karar motoru + store + orkestrasyon
+cd src-tauri; cargo test; cd ..    # backend testleri (`-- --ignored` sürücü testi)
 npm.cmd run build                  # tsc + vite → dist/
-cd qa && node run.mjs              # görsel/işlevsel QA (22 senaryo)
+npm.cmd run check:version          # sürüm kaynakları + CHANGELOG tutarlı mı
+
+# Tarayıcı QA (Playwright yerel ve kilitli)
+cd qa
+npm.cmd ci
+npm.cmd exec playwright install chromium
+node run.mjs                       # gerçek tıklama + görsel/işlevsel QA
 ```
 
 - `npm.ps1` execution policy'de engelli; projede hep `npm.cmd` kullan.
@@ -265,9 +273,9 @@ cd qa && node run.mjs              # görsel/işlevsel QA (22 senaryo)
   renk sıcaklığı) üzerinden; **ikisi de** `license::require_pro` kapısına bağlı.
 - Windows gece ışığı `nightlight.rs` ile **yalnız okunur** (belgesiz registry
   blob'u, bilinmeyen şema → "bilinmiyor"). Açıkken kendi gamma'mız yazılmaz.
-- Sahne şablonunun WebGL katmanı `scene.ts`: yalnız `sahne`'de çalışır, ~15 fps,
-  gizli pencerede durur, WebGL yoksa sessizce CSS degradesine düşer.
-  `cd qa && node audit-scene.mjs` bunu kalıcı denetler.
+- Çalışma anında palet/şablon katmanı yoktur (`templates.css` ve `scene.ts`
+  emekli). Eski kayıtlı palet/şablon anahtarları okunmaz ama silinmez; kullanıcı
+  profili, prefs, log ve lisans verisi korunur.
 
 ## Veri yolları
 

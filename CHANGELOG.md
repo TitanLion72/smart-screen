@@ -15,6 +15,54 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) izler.
 
 _(henüz yayınlanmadı)_
 
+## [5.1.0] - 2026-12-11 (hazırlık — yayınlanmadı)
+
+"Yazmadıysak yazıldı demeyiz"
+
+Bu başlık 5.1.0 yayın adayının hazırlık notlarıdır. Sürüm, yalnız yetkili
+release kapısı tüm doğrulamaları geçtikten sonra yayınlanır; bu kayıt tek
+başına yayınlandı anlamına gelmez.
+
+### Added
+- **Sürüm tutarlılığı kapısı.** `tools/check-version.mjs`; `package.json`,
+  `package-lock.json` (kök ve `packages[""]`), `src-tauri/Cargo.toml`,
+  `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json` ve CHANGELOG başlığını
+  tek sürümde doğrular. Eksik/okunamayan alan ve etiket uyuşmazlığı kapıyı
+  kapatır; etiket denetimi yalnız GitHub `GITHUB_REF_TYPE=tag` olayında çalışır.
+- **CI tarayıcı QA işi.** Windows CI artık kök bağımlılıkları `npm ci` ile
+  kuruyor, mevcut kontrolleri ve derlemeyi koşuyor, `qa` bağımlılıklarını
+  kilitli yerel Playwright ile kurup Chromium'u indiriyor ve `qa/run.mjs`
+  girişini çalıştırıyor. İş yalnız okuma yetkisiyle kalır.
+
+### Changed
+- **Onaylı optik enstrüman yerleşimi.** Tek pencere; üst çubukta dört Türkçe
+  sekme (Durum · Profiller · Geçmiş · Ayarlar), kadran/ray tabanlı Durum ve
+  gruplu Ayarlar. İşlevsel OpenCode/Windows tema uygulaması korunur.
+- **Kamera yalnız kullanıcı niyetiyle tazelenir.** `manuel`/`flyout` taze örnek
+  ister; arka plan sinyalleri ortak kadansa uyar. Bayat örnek taze sayılmaz;
+  `auto`/`light` kararı zaman yedeğine düşer, uydurma lux üretilmez.
+- **Dondurma/oyun parlaklığı gerçek medya ile sınırlı.** Varsayılan kapalı;
+  allowlist işe-devam listesidir, boost uygunluğu değildir. Kilit/duraklatma
+  geri yazımı erteler ve başarısızlığı açıkça loglar; kullanıcının fiziksel
+  ayarı ezilmez.
+- **Duraklatma ve uyku tavanı kalıcı.** Boş tavan önceki geçerli değeri korur
+  (yoksa 15); geçerli sıfırdan büyük değere yapay taban eklenmez. 00:00–01:30
+  dışında sonuç parlaklık gerçekten >0 olur; pencerede açık `0` korunur.
+- **Lisans ve profil sınırları çalışma anında uygulanır.** Ücretsiz kullanıcıda
+  bağlı profil `apps` listesini korur ama yalnız sistem hedefi uygulanır; harici
+  DDC yazımı tek/bilinmeyen monitörde de Pro ister, ücretsizde WMI yedeği dener.
+  Kelvin `Deferred`/`Small`/`Accepted`/`Verified`/`Failed` ayrımını korur;
+  "doğrulandı" yalnız gerçek readback ile denir.
+- **Profil kaydı ve log geri alma dürüst.** `saveDraft` tema sonucunu bekler;
+  başarısız sonuçta `appliedKey` yazılmaz. Log temizleme Rust snapshot/restore,
+  500 satır halkası ve temizleme sırasında gelen yeni satırların korunmasıyla
+  tamamlanır.
+
+### Removed
+- Çalışma anında görsel palet/şablon seçici, `templates.css` katmanı ve
+  `scene.ts` WebGL no-op katmanı emekliye ayrıldı; eski kayıtlı palet/şablon
+  anahtarları yalnız atıl kalır, kullanıcı verisi silinmez.
+
 ## [3.9.1] - 2026-12-01
 
 "Boş kartlar gerçek veriyle doldu"
