@@ -1089,12 +1089,17 @@ input[type="range"]::-webkit-slider-thumb {
 .hero-target {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px 7px;
   font-family: var(--font-num);
   font-size: clamp(10px, 1vh, 13px);
   color: var(--ref);
   opacity: 0.9;
-  white-space: nowrap;
+  max-width: 86%;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .hero-target-d {
@@ -2450,6 +2455,14 @@ details.advanced {
   display: none !important;
 }
 
+/* Tanıtım açıkken arka plan `inert`; toast da görsel olarak geri çekilir
+   (modal kararları önde, geçici QA/toast gürültüsü değil). */
+body:has(#onboard:not([hidden])) #toast-host {
+  opacity: 0.35;
+  pointer-events: none;
+  filter: saturate(0.6);
+}
+
 .onboard-card {
   width: min(540px, 100%);
   max-height: 82vh;
@@ -2681,6 +2694,15 @@ details.advanced {
 }
 
 /* 24 saatlik sıcaklık eğrisi: SVG boyutu tanımlı olmalı (yoksa kaçar) */
+.warm-curve-wrap {
+  position: relative;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  max-height: 34px;
+  flex: none;
+}
+
 #warm-curve {
   display: block;
   width: 100%;
@@ -2690,6 +2712,29 @@ details.advanced {
   flex: none;
   overflow: visible;
   aspect-ratio: auto;
+}
+
+/* Yatay ölçek zaman ekseni; çizgi kalınlığı ve işaretçi EZİLMEZ.
+   `non-scaling-stroke`: çizgi her genişlikte 1.5px kalır; nokta ise
+   HTML işaretçidir (SVG circle yatayda elipse dönüşüyordu). */
+#warm-curve #wc-path,
+#warm-curve #wc-cap {
+  vector-effect: non-scaling-stroke;
+}
+
+#warm-curve #wc-now {
+  display: none;
+}
+
+.warm-now-marker {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warm);
+  box-shadow: 0 0 0 2px var(--chassis);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 #warm-curve #wc-path {

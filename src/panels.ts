@@ -1972,6 +1972,13 @@ function syncWarmCurve(): void {
   const cy = Math.max(4, Math.min(24, warmCurveY(S.lastWarmApplied ?? 0)));
   dot.setAttribute("cx", cx.toFixed(2));
   dot.setAttribute("cy", cy.toFixed(2));
+  // HTML işaretçi: SVG yatayda esnerken daire elipse dönüşmesin diye nokta
+  // yüzdeyle konumlanır; görünüm her genişlikte yuvarlak kalır.
+  const marker = document.getElementById("wc-now-marker");
+  if (marker) {
+    marker.style.left = `${((cx / 96) * 100).toFixed(2)}%`;
+    marker.style.top = `${((cy / 28) * 100).toFixed(2)}%`;
+  }
 }
 
 /** Şu an ekranda ne var? Uydurma yok: uygulanmadıysa sıfır yazılmaz. */
@@ -2152,8 +2159,9 @@ function drawChart(stats: StatsSummary | null): void {
     }
   });
   if (pts.length > 1) {
+    // Hedef = nötr referans (amber YALNIZ ekran sıcaklığına aittir).
     parts.push(
-      `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--warning)" stroke-width="2" stroke-dasharray="5 4" />`,
+      `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--ref)" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="5 4" />`,
     );
   }
   svg.innerHTML = parts.join("");
