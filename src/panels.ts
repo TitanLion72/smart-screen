@@ -30,7 +30,7 @@ import {
 import { barGeometry, todayLine } from "./summary";
 import { activityLine } from "./voice";
 import type { VoiceEvent } from "./voice";
-import { SETTING_GROUPS, filterGroups, foldTr, matchSetting } from "./settings-index";
+import { SETTING_GROUPS, foldTr, matchSetting } from "./settings-index";
 import { densityVars } from "./density";
 import type { Density } from "./density";
 import {
@@ -171,31 +171,88 @@ export function initSettingsSearch(): void {
  */
 let settingsSearchWired = false;
 
-function groupTexts(): Record<string, string[]> {
-  // Grup içindeki kutuların başlık + görünür metinleri. Metin her çağrıda
-  // okunur: ayarlar canlı değişiyor (ör. "3 profil" → "4 profil").
-  const out: Record<string, string[]> = {};
-  for (const g of SETTING_GROUPS) {
-    const root = document.getElementById(`grp-${g.id}`);
-    if (!root) continue;
-    const texts: string[] = [g.title];
-    root.querySelectorAll(".box-title, .field-label, .switch-line > span, .hint").forEach((n) => {
-      const t = (n.textContent || "").trim();
-      if (t) texts.push(t);
-    });
-    out[g.id] = texts;
+/**
+ * Arama eş anlamlıları. Kullanıcı eski sözlükteki bir sözcüğü de yazabilir
+ * ("sıcak ton" → artık "Ekranı sarılaştırma"). Grup/kutu metni bir gruptaki
+ * herhangi bir terimi içeriyorsa o grubun tüm terimleri aranabilir metne
+ * eklenir; böylece iki yönlü eşleşir. `settings-index` saf/testli kalır.
+ */
+const SEARCH_WORDS: readonly string[][] = [
+  ["sicak", "sarilastir", "kelvin", "sıcaklık", "ton"],
+  ["isik", "kaynak", "varsayim", "ortam"],
+  ["parlaklik", "parlak"],
+  ["gece", "uyku", "sleep", "koruma"],
+  ["mola", "20-20-20", "break", "araya"],
+  ["oyun", "video", "tam ekran", "film", "pdf"],
+  ["bildirim", "voice", "haber", "sessiz"],
+  ["tema", "gorunum", "windows", "arayuz", "uygulama temalari"],
+  ["kontrast", "okunak", "audit", "denetim"],
+  ["lisans", "satin alma", "anahtar", "etkinlestir"],
+  ["yedek", "yedekle", "geri yukle", "sifirla"],
+  ["uygulama", "baglanti", "exe", "on plan"],
+  ["profil", "hazir profil"],
+  ["kamera", "olcum", "ornek", "isik olcumu"],
+  ["hdr", "gece isigi", "night"],
+  ["acilis", "otomatik baslat", "autostart"],
+  ["animasyon", "hareket"],
+  ["monitor", "ekran", "harici", "dahili"],
+];
+
+/** `texts` içine, içerdikleri sözcük gruplarının tüm eş anlamlılarını ekler. */
+function withSynonyms(texts: readonly string[]): string[] {
+  const folded = texts.map((t) => foldTr(t));
+  const extra: string[] = [];
+  for (const group of SEARCH_WORDS) {
+    const hit = group.some((word) => folded.some((t) => t.includes(word)));
+    if (hit) extra.push(...group);
   }
-  return out;
+  return extra.length ? [...texts, ...extra] : [...texts];
+}
+
+/**
+ * Ayarlara özgü grup gezinme çubuğunu aramaya göre senkronlar: gizlenen
+ * grubun düğmesi de gizlenir, görünür ilk grup etkin kalır.
+ */
+function syncSettingsNav(): void {
+  const nav = document.getElementById("settings-nav");
+  if (!nav) return;
+  const buttons = Array.from(
+    nav.querySelectorAll<HTMLButtonElement>(".settings-nav-item"),
+  );
+  const visibleButtons: HTMLButtonElement[] = [];
+  for (const btn of buttons) {
+    const target = btn.dataset.settingsTarget;
+    const root = target ? document.getElementById(target) : null;
+    const visible = root ? !root.hidden : true;
+    btn.hidden = !visible;
+    btn.classList.remove("active");
+    btn.setAttribute("aria-current", "false");
+    if (visible) visibleButtons.push(btn);
+  }
+  const first = visibleButtons[0];
+  if (first) {
+    first.classList.add("active");
+    first.setAttribute("aria-current", "true");
+  }
+}
+
+/** Çok sözcüklü sorgu: her sözcük ayrı ayrı eşleşmeli ("sıcak ton"). */
+function matchesQuery(query: string, texts: readonly string[]): boolean {
+  const q = foldTr(query);
+  if (q === "") return true;
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return tokens.every((token) => matchSetting(token, texts));
 }
 
 function applySettingsSearch(query: string): void {
   const q = foldTr(query);
-  const res = filterGroups(query, groupTexts());
+  // Sözcük bazlı sonuç: `filterGroups` tek parça sorguya bakar; "sıcak ton"
+  // gibi iki sözcüklü aramalarda kart düzeyi sonucu burada belirlenir.
   let anyVisible = false;
-  for (const r of res) {
-    const root = document.getElementById(`grp-${r.id}`);
+  let visibleGroupCount = 0;
+  for (const g of SETTING_GROUPS) {
+    const root = document.getElementById(`grp-${g.id}`);
     if (!root) continue;
-    root.hidden = !r.any;
     // Kutu düzeyi: grup eşleşse bile yalnız eşleşen kartlar görünür. Böylece
     // "20-20-20" arayan kullanıcı Gece koruması/Uygulamalar arasında aramaz.
     root.querySelectorAll<HTMLElement>(".panel-box").forEach((box) => {
@@ -208,13 +265,14 @@ function applySettingsSearch(query: string): void {
         const t = (n.textContent || "").trim();
         if (t) texts.push(t);
       });
-      box.hidden = !matchSetting(q, texts);
+      box.hidden = !matchesQuery(query, withSynonyms(texts));
     });
     // Grup içinde görünür kart kaldı mı? (detaylar kapalıysa da sayılır)
     const visibleBoxes = [...root.querySelectorAll<HTMLElement>(".panel-box")].filter((b) => !b.hidden);
     root.hidden = q !== "" && visibleBoxes.length === 0;
     if (!root.hidden) {
       anyVisible = true;
+      visibleGroupCount += 1;
       // Arama varken grupları aç: kullanıcı sonucu görmek istiyor.
       if (q !== "") (root as HTMLDetailsElement).open = true;
     }
@@ -223,12 +281,31 @@ function applySettingsSearch(query: string): void {
   if (empty) empty.hidden = anyVisible;
   const hint = document.getElementById("settings-hint");
   if (hint) {
-    const n = res.filter((r) => {
-      const root = document.getElementById(`grp-${r.id}`);
-      return root ? !root.hidden : false;
-    }).length;
-    hint.textContent = q === "" ? "" : anyVisible ? `${n} grup` : "";
+    hint.textContent =
+      q === "" ? "" : anyVisible ? `${visibleGroupCount} grup` : "";
   }
+  syncSettingsNav();
+}
+
+/** Grup gezinme çubuğu: düğme grubu açar ve görünür alana getirir. */
+function wireSettingsNav(): void {
+  const nav = document.getElementById("settings-nav");
+  if (!nav) return;
+  nav.querySelectorAll<HTMLButtonElement>(".settings-nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.settingsTarget;
+      const root = target ? document.getElementById(target) : null;
+      if (root) {
+        if (root instanceof HTMLDetailsElement) root.open = true;
+        root.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+      nav.querySelectorAll<HTMLButtonElement>(".settings-nav-item").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-current", on ? "true" : "false");
+      });
+    });
+  });
 }
 
 function wireSettingsSearch(): void {
@@ -236,6 +313,7 @@ function wireSettingsSearch(): void {
   if (!input) return;
   if (!settingsSearchWired) {
     settingsSearchWired = true;
+    wireSettingsNav();
     input.addEventListener("input", () => applySettingsSearch(input.value));
     input.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
@@ -1065,8 +1143,11 @@ function renderProfiles(): void {
     renderProfileCards();
   }
 
-  // v4.0: liste ↔ düzenleyici ayrı görünüm. Liste boşsa boş durum + eylem.
-  el("pf-list-view").hidden = S.editorOpen;
+  // v4.0: liste ↔ düzenleyici ayrı görünüm. Geniş pencerede ikisi yan yana
+  // durur (liste solda kalır, düzenleme kaybolmaz); dar pencerede tek kolon.
+  const split = S.editorOpen && window.matchMedia("(min-width: 1181px)").matches;
+  el("page-profiles").classList.toggle("pf-split", split);
+  el("pf-list-view").hidden = S.editorOpen && !split;
   el("profile-editor").hidden = !S.editorOpen;
   el("profile-cards").hidden = S.profiles.length === 0;
   el("profile-empty").hidden = S.profiles.length > 0;
@@ -2022,35 +2103,51 @@ function drawChart(stats: StatsSummary | null): void {
   if (!stats || stats.buckets.length === 0) {
     // Boş grafik "bozuk" görünüyordu; neden boş olduğunu yaz (v2.4.1).
     svg.innerHTML =
-      `<text x="360" y="94" fill="var(--text-4)" font-size="13" text-anchor="middle" font-family="inherit">` +
+      `<text x="360" y="94" fill="var(--text-4)" font-size="13" text-anchor="middle">` +
       `Henüz grafik verisi yok — birkaç dakika içinde dolar</text>`;
     return;
   }
   const W = 720;
   const H = 180;
-  const pad = 24;
-  const n = Math.max(1, stats.buckets.length);
-  const step = W / n;
-  const barW = Math.max(6, step - 14);
-  const top = (v: number): number => H - pad - (Math.max(0, Math.min(100, v)) / 100) * (H - pad * 2);
+  const padL = 30;
+  const padR = 16;
+  const padT = 18;
+  const padB = 30;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+  const baseY = padT + innerH;
+  // Backend `hoursAgo` 0 = en yeni. Soldan sağa Eski → Yeni çizilir; böylece
+  // "şimdi" en sağda durur (12 saatlik eksen doğal okunur).
+  const ordered = [...stats.buckets].sort((a, b) => b.hoursAgo - a.hoursAgo);
+  const n = Math.max(1, ordered.length);
+  const step = innerW / n;
+  const barW = Math.max(5, Math.min(38, step - 6));
+  const yOf = (v: number): number =>
+    padT + (1 - Math.max(0, Math.min(100, v)) / 100) * innerH;
   const parts: string[] = [
-    `<line x1="0" y1="${H - pad}" x2="${W}" y2="${H - pad}" stroke="rgba(255,255,255,0.12)" />`,
+    `<line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="rgba(255,255,255,0.12)" />`,
+    // %50 referans çizgisi: çubuk yüksekliğini okuyabilmek için ölçek işareti.
+    `<line x1="${padL}" y1="${yOf(50).toFixed(1)}" x2="${W - padR}" y2="${yOf(50).toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="2 6" />`,
   ];
   const pts: string[] = [];
-  stats.buckets.forEach((b, i) => {
-    const cx = i * step + step / 2;
-    const y = top(b.appliedAvg);
-    const h = Math.max(2, H - pad - y);
+  ordered.forEach((b, i) => {
+    const cx = padL + i * step + step / 2;
+    const has = b.samples > 0;
+    // Kayıt yoksa ÇUBUK SIFIR yükseklik değil, soluk taban çizgisi: "ölçüm
+    // yok" ile "uygulanan %0" görsel olarak ayrı kalır.
+    const y = yOf(has ? b.appliedAvg : 0);
+    const h = Math.max(2, baseY - y);
     parts.push(
-      `<rect x="${cx - barW / 2}" y="${y}" width="${barW}" height="${h}" rx="3" fill="var(--accent)" opacity="${b.samples > 0 ? 0.75 : 0.15}" />`,
+      `<rect x="${(cx - barW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--accent)" opacity="${has ? 0.8 : 0.12}" />`,
     );
     // hedef ortalama yoksa (NaN) çizgiyi atla — SVG NaN kabul etmez
     const dv = Number(b.desiredAvg);
-    if (Number.isFinite(dv)) pts.push(`${cx},${top(dv)}`);
-    if (i % 3 === 0) {
+    if (has && Number.isFinite(dv)) pts.push(`${cx.toFixed(1)},${yOf(dv).toFixed(1)}`);
+    const isLast = i === ordered.length - 1;
+    if (isLast || i % 3 === 0) {
       const label = b.hoursAgo === 0 ? "şimdi" : `-${b.hoursAgo} sa`;
       parts.push(
-        `<text x="${cx}" y="${H - 8}" fill="#5B6480" font-size="10" text-anchor="middle" font-family="ui-monospace, monospace">${label}</text>`,
+        `<text x="${cx.toFixed(1)}" y="${H - 8}" fill="var(--text-4)" font-size="10" text-anchor="middle">${label}</text>`,
       );
     }
   });
@@ -2472,6 +2569,13 @@ export function wireButtons(): void {
     deleteDraft();
   });
 
+  // Genişlik değişince liste/düzenleyici yerleşimi tazelenir.
+  let pfResizeTimer = 0;
+  window.addEventListener("resize", () => {
+    if (pfResizeTimer) window.clearTimeout(pfResizeTimer);
+    pfResizeTimer = window.setTimeout(() => renderProfiles(), 150);
+  });
+
   // Geri alma iki aşamalı: yedeklerden dosya döndürmek de geri alınamaz bir
   // işlem sayılır (pf-delete ile aynı desen — tek tıkla olmasın).
   let restoreArmed = false;
@@ -2625,7 +2729,9 @@ function wireKelvin(): void {
   el("tab-panel").parentElement?.addEventListener("keydown", (e) => {
     const key = (e as KeyboardEvent).key;
     if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(key)) return;
-    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".dock .tab"));
+    const tabs = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="tablist"] .tab'),
+    );
     const idx = tabs.findIndex((t) => t.classList.contains("active"));
     if (idx < 0) return;
     let next = idx;

@@ -253,24 +253,61 @@ function setupOnboarding(): void {
 
   const steps = Array.from(overlay.querySelectorAll<HTMLElement>(".onboard-step"));
   const dots = Array.from(overlay.querySelectorAll<HTMLElement>("[data-step-dot]"));
+  const focusableSelector = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(",");
+  let returnFocus: HTMLElement | null = null;
+
+  const setBackgroundInert = (inert: boolean): void => {
+    for (const node of [document.querySelector(".app"), document.getElementById("toast-host")]) {
+      if (!node) continue;
+      if (inert) node.setAttribute("inert", "");
+      else node.removeAttribute("inert");
+    }
+  };
+
+  const visibleFocusables = (root: HTMLElement): HTMLElement[] =>
+    Array.from(root.querySelectorAll<HTMLElement>(focusableSelector)).filter((node) => {
+      if (node.hidden || node.hasAttribute("disabled")) return false;
+      if (node.closest("[hidden], [inert]")) return false;
+      return node.getClientRects().length > 0;
+    });
 
   const show = (name: string): void => {
+    const wasOpen = !overlay.hidden;
+    if (!wasOpen) {
+      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      overlay.hidden = false;
+      setBackgroundInert(true);
+    }
     for (const s of steps) s.hidden = s.dataset.step !== name;
     for (const d of dots) d.classList.toggle("on", d.dataset.stepDot === name);
-    overlay.hidden = false;
-    const focusTarget = overlay.querySelector<HTMLElement>(
-      `.onboard-step[data-step="${name}"] button`,
-    );
-    focusTarget?.focus();
+    const step = overlay.querySelector<HTMLElement>(`.onboard-step[data-step="${name}"]`);
+    const focusTarget = step ? visibleFocusables(step)[0] : null;
+    (focusTarget ?? visibleFocusables(overlay)[0])?.focus();
+  };
+
+  const close = (): void => {
+    if (overlay.hidden) return;
+    overlay.hidden = true;
+    setBackgroundInert(false);
+    const target = returnFocus;
+    returnFocus = null;
+    if (target?.isConnected) target.focus();
+    else el("tab-panel").focus();
   };
 
   const finish = (): void => {
     setSetting("onboarded", "1");
-    overlay.hidden = true;
+    close();
   };
 
-  // Şu anki adım: yeniden açılışta son kaldığı yerden değil, baştan başlar
-  // (tanışma 10 saniye; yarım kalan kurulum daha şaşırtıcı olurdu).
+  // Şu anki adım: yeniden açılışta son kaldığı yerden değil, baştan başlar.
   show("welcome");
 
   btnEl("onboard-next").addEventListener("click", () => show("camera"));
@@ -310,9 +347,32 @@ function setupOnboarding(): void {
   btnEl("onboard-done").addEventListener("click", finish);
 
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || overlay.hidden) return;
+    if (overlay.hidden) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close(); // Escape kapatır; `ss:onboarded` yalnız Tamam eylemiyle yazılır.
+      return;
+    }
+    if (e.key !== "Tab") return;
+    // Odak tuzağı: hiçbir koşulda arka plana (inert) kaçış yok.
     e.preventDefault();
-    finish();
+    const focusables = visibleFocusables(overlay);
+    if (focusables.length === 0) {
+      overlay.focus();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const idx = active ? focusables.indexOf(active) : -1;
+    if (e.shiftKey) {
+      const next = idx <= 0 ? last : focusables[idx - 1];
+      next.focus();
+    } else {
+      const next = idx < 0 || idx === focusables.length - 1 ? first : focusables[idx + 1];
+      next.focus();
+    }
   });
 }
 
