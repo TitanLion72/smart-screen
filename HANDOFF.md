@@ -20,9 +20,12 @@
 - U2 (palet/şablon/scene emekliliği) ve Q1 (gerçek tıklama QA) bu metadata
   dalında birleşmiş değildir. Bu yüzden eski QA'yı "v5.1 PASS" diye sunma;
   nihai doğrulama Task 9 + build birleşmesinden sonra tam ağaçta koşulur.
-- Eski 3.6.x Winget ağacı ve izlenen `latest.json` yayınlanmış metadata'dır.
-  Gerçek imzalı 5.1.0 artifact hazır olmadan yeni manifest/hash/updater kaydı
-  uydurulmaz; bu dalda yayın/tag/push yapılmadı. Yetkili yayın R1 kapısındadır.
+- Eski 3.6.x Winget ağacı yayınlanmış metadata'dır. `latest.json` Git'te
+  izlenmez; `.gitignore` kapsamındadır. `tools/release-manifest.mjs`, bu dosyayı
+  gerçek imzalı NSIS kurulum paketi ve ona ait `.sig` dosyasından üretir;
+  `latest.json` GitHub Release varlığı olarak yüklenir.
+  Gerçek imzalı 5.1.0 paketleri hazır olmadan yeni manifest/hash/updater kaydı
+  üretilmez; bu dalda yayın/tag/push yapılmadı. Yetkili yayın R1 kapısındadır.
 - CHANGELOG'daki 5.1.0 başlığı "hazırlık — yayınlanmadı" der; sürüm notu
   üretimi ve yayın ayrı kapıdır.
 
