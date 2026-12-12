@@ -3,12 +3,9 @@
 /* ═══════════════════════════════════════════════════════════════════
    src/density.ts — yoğunluk ve ana kart modu (saf, testli)
 
-   İki ayar, tek karar yeri:
-   - Yoğunluk: `--sp-3/4/5`, `--panel-gap` değişkenlerini karartır.
-   - Ana kart: Durum'daki eğri ve okuma satırını göster/gizle.
-
-   CSS bağlantısı `document.documentElement.dataset.density` /
-   `data-hero` üzerinden kurulur (panels).
+   Yoğunluk `--sp-3/4/5`, `--panel-gap` boşluklarını belirler.
+   Kadran görünümünü `styles.css`, panels'in yazdığı `html[data-hero]`
+   ile ayarlar: Sade'de uygulanan değer ve kısa durum kalır.
    ═══════════════════════════════════════════════════════════════════ */
 
 export type Density = "comfortable" | "compact";
@@ -43,11 +40,7 @@ export interface HeroVisibility {
 }
 
 /**
- * Ana kart modu.
- *
- * Tam: eğri + okuma satırı (mevcut düzen).
- * Sade: yalnız büyük rakam + tek cümle — kullanıcı "hepsini görmek
- * istemiyorum, sadece şu an kaçta" diyorsa.
+ * Eski ana kartın ayrıntı bayrakları; kadranın görünürlüğünü CSS yönetir.
  */
 export function heroMode(m: HeroMode): HeroVisibility {
   if (m === "calm") return { showCurve: false, showReadout: false };

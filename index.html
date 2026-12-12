@@ -67,8 +67,11 @@
   - Görünüm ayarları (v4.0): `#density-seg` (.seg-item[data-density=
     comfortable|compact]) → `ss:density`, inline `--sp-*/--panel-gap` +
     `html[data-density]`; `#hero-seg` (.seg-item[data-hero=full|calm]) →
-    `ss:heroMode` + `html[data-hero]`. Karar `src/density.ts` (saf, testli).
-    Sade modda eğri/okuma satırı `html[data-hero="calm"]` ile gizlenir.  - İlk kullanım (3 adım): `#onboard` içinde `.onboard-step[data-step=
+    `ss:heroMode` + `html[data-hero]`. Yoğunluk değişkenleri `src/density.ts`'te.
+    `html[data-hero="calm"]` hedef metnini/yayını/elmasını, kip rozetini,
+    ayrıntılı açıklamayı ve aktiviteyi gizler. `#st-bright`, nane yay,
+    kadran halkaları, `#why-line` ve ölçüm notu görünür kalır.
+  - İlk kullanım (3 adım): `#onboard` içinde `.onboard-step[data-step=
     welcome|camera|first-read]`, ilerleme `.ob-dot[data-step-dot]`. Düğmeler
     `#onboard-next` · `#onboard-camera` / `#onboard-skip` · `#onboard-done`.
     Sonuç metinleri `#onboard-read`, `#onboard-ready`, `#onboard-cam-note`.
@@ -260,7 +263,7 @@
 
   #sleep-start     | input number | gece koruması başlangıç saati (0-23) | change → prefs kaydet
   #sleep-end       | input number | gece koruması bitiş saati (0-23)     | change → prefs kaydet
-  #sleep-cap       | input number | gece tavanı % (5-60)                 | change → prefs kaydet
+  #sleep-cap       | input number | gece tavanı % (0–60)                 | change → prefs kaydet
   #sleep-summary   | span.hint  | gece penceresi özeti ("22:00–06:00 · 8 saat") | text (JS; sarma doğru, start===end → "kapalı")
 
   #break-switch    | button.switch | 20-20-20 hatırlatıcı aç/kapa       | bindSwitch; .on + aria-checked
@@ -944,7 +947,7 @@
                 <button class="seg-item" type="button" data-hero="full" aria-pressed="true">Tam</button>
                 <button class="seg-item" type="button" data-hero="calm" aria-pressed="false">Sade</button>
               </div>
-              <div class="hint">Sade: yalnız parlaklık rakamı ve tek cümle — eğri gizlenir.</div>
+              <div class="hint">Sade, kadranda uygulanan parlaklığı gösterir; altında kısa durum ve ölçüm notu kalır.</div>
             </div>
 
             <div class="box-title sub">Uygulama temaları</div>
@@ -1001,8 +1004,7 @@
 
               <div class="box-title sub">Kontrast denetimi</div>
               <div class="hint">
-                Bu liste senin <b>OpenCode tema dosyalarını</b> ölçer (uygulama OpenCode
-                temasını da değiştiriyor) — bu ekrandaki 12 renk paletini değil.
+                Bu liste <b>OpenCode tema dosyalarındaki</b> metin ve zemin kontrastını ölçer.
                 Oran = metin ile zemin arasındaki parlaklık farkı; 7 ve üstü çok iyi,
                 4.5 iyi, 3 sınır, altı okunaksız. "Okunaksız" çıkan tema otomatik
                 seçimde uygulanmaz; elle seçmek serbesttir.

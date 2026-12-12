@@ -1687,10 +1687,16 @@ async function readBattery(): Promise<{ pct: number; charging: boolean } | null>
 
 // ---------- refresh + tick ----------
 
-export async function refresh(current?: number): Promise<void> {
+export async function refresh(current?: number | null): Promise<void> {
   try {
-    const bright = current ?? (await invoke<number>("brightness_get"));
-    S.lastAppliedBright = bright;
+    // null: tur okudu ama değer alamadı; eldeki varsayılanı ölçüm sayma.
+    const bright = credibleBrightness(
+      current === undefined ? await invoke<number | null>("brightness_get") : current,
+    );
+    if (bright !== null) {
+      S.lastAppliedBright = bright;
+      S.brightKnown = true;
+    }
     // v5.1/F4 fix: okuma sırasında daha yeni bir yazım onaylandıysa bayat
     // `theme_get` sonucu `appliedKey`'i ezmez (disk ile UI çelişmesin).
     const ackBefore = themeAckSeq;
@@ -1764,8 +1770,8 @@ export async function stepBrightness(delta: number): Promise<void> {
  * Karar yoluna bırakılsa −25'lik boşta düşüşünden sonra kullanıcı ekrana
  * döndüğünde parlaklık dakikalarca düşük kalıyordu. Ani sıçrama da yok.
  *
- * Dönen değer son yazılan parlaklık; ilk adımda hata olursa `null`.
- * Her adımda `lastWritten` güncellenir — döngü bunu dış müdahale sanmasın.
+ * Dönen değer son doğrulanan parlaklık; doğrulanan adım yoksa `null`.
+ * Doğrulanan her adımda `lastWritten` güncellenir — dış müdahale sayılmaz.
  */
 async function rampBrightnessTo(target: number, from: number): Promise<number | null> {
   const steps = rampSteps(from, target);
@@ -1773,9 +1779,16 @@ async function rampBrightnessTo(target: number, from: number): Promise<number | 
   let last: number | null = null;
   for (let i = 0; i < steps.length; i++) {
     try {
-      const verified = await invoke<number>("brightness_set", { value: steps[i] });
-      last = Math.round(verified || steps[i]);
+      const verified = credibleBrightness(
+        await invoke<number | null>("brightness_set", { value: steps[i] }),
+      );
+      if (verified === null) {
+        log("boşta dönüş parlaklığı doğrulanamadı", "warn");
+        return last;
+      }
+      last = verified;
       S.lastAppliedBright = last;
+      S.brightKnown = true;
       S.lastWritten = { value: last, at: Date.now() };
       render();
     } catch (e) {
@@ -2768,7 +2781,7 @@ async function runTick(reason: TickReason): Promise<void> {
     // Tur sonu: anahtar kapatma tur sürerken geldiyse bekleyen niyet burada
     // tüketilir; kilit/duraklatma hâlâ geçerliyse reconcile yazmadan erteler.
     await consumeBoostIntent("anahtar kapandı");
-    await refresh(appliedNow);
+    await refresh(current === null ? null : appliedNow);
   } catch (e) {
     log("hata: " + String(e), "bad");
     render();

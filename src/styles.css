@@ -1189,6 +1189,19 @@ input[type="range"]::-webkit-slider-thumb {
   opacity: 0.35;
 }
 
+html[data-hero="calm"] .hero-target,
+html[data-hero="calm"] #dial-arc-target,
+html[data-hero="calm"] #dial-target,
+html[data-hero="calm"] .hero-badge,
+html[data-hero="calm"] #explain-line,
+html[data-hero="calm"] .hero-strip .hero-activity {
+  display: none;
+}
+
+html[data-hero="calm"] .hero-strip {
+  justify-content: center;
+}
+
 .hero-compat {
   display: none !important;
 }
