@@ -31,7 +31,14 @@ interface MockState {
   themeGet: Pending[];
   clear: Pending[];
   restore: Pending[];
+  brightGetPending: Pending[];
   calls: string[];
+  /** true: brightness_get yanıtı test tarafından çözülene kadar asılı kalır. */
+  holdBrightGet: boolean;
+  /** Tanımlıysa brightness_get bu değeri döndürür (null dahil). */
+  brightGetValue?: unknown;
+  /** Tanımlıysa brightness_set bu değeri döndürür (0 gerçek okuma). */
+  brightSetValue?: unknown;
 }
 
 function mockPlugin(dir: string): Plugin {
@@ -101,7 +108,15 @@ export const invoke = (cmd, args) => globalThis.__ssInvokeById[id](cmd, args);\n
     clearTimeout: (handle: number) => clearTimeout(handle),
   };
   (globalThis as any).document ??= { documentElement: { dataset: {} } };
-  const state: MockState = { theme: [], themeGet: [], clear: [], restore: [], calls: [] };
+  const state: MockState = {
+    theme: [],
+    themeGet: [],
+    clear: [],
+    restore: [],
+    brightGetPending: [],
+    calls: [],
+    holdBrightGet: false,
+  };
   const byId = ((globalThis as any).__ssInvokeById ??= {});
   byId[id] = (cmd: string, args: unknown): Promise<unknown> => {
     state.calls.push(cmd);
@@ -110,6 +125,23 @@ export const invoke = (cmd, args) => globalThis.__ssInvokeById[id](cmd, args);\n
     }
     if (cmd === "theme_get") {
       return new Promise((resolve, reject) => state.themeGet.push({ args, resolve, reject }));
+    }
+    if (cmd === "brightness_get") {
+      if (state.holdBrightGet) {
+        return new Promise((resolve, reject) =>
+          state.brightGetPending.push({ args, resolve, reject }),
+        );
+      }
+      return Promise.resolve(
+        state.brightGetValue !== undefined ? state.brightGetValue : DEFAULTS.brightness_get,
+      );
+    }
+    if (cmd === "brightness_set") {
+      return Promise.resolve(
+        state.brightSetValue !== undefined
+          ? state.brightSetValue
+          : (args as any)?.value ?? DEFAULTS.brightness_set,
+      );
     }
     if (cmd === "log_clear_with_undo") {
       return new Promise((resolve, reject) => state.clear.push({ args, resolve, reject }));
@@ -277,6 +309,121 @@ test("başarısız temizleme önceki geçerli geri alma anahtarını düşürmez
     state.restore[0].resolve(undefined);
     assert.equal(await restored, "restored");
     assert.equal(mod.S.logUndo, null);
+  } finally {
+    await server.close();
+  }
+});
+
+test("bekleyen eski brightness okuması daha yeni dış değeri ezmez", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.holdBrightGet = true;
+    const refreshing = mod.refresh();
+    await until(() => state.brightGetPending.length === 1);
+    // Okuma uçuştayken kullanıcı flyout/kısayoldan parlaklığı değiştirdi.
+    mod.noteExternalBrightness(88);
+    state.brightGetPending[0].resolve(40);
+    await until(() => state.themeGet.length === 1);
+    state.themeGet[0].resolve(["ss-dusk", "dark"]);
+    await refreshing;
+    assert.equal(mod.S.lastAppliedBright, 88, "bayat okuma yeni dış değeri ezmemeli");
+    assert.equal(mod.S.brightKnown, true);
+  } finally {
+    await server.close();
+  }
+});
+
+test("tick öncesi alınan parlaklık anlık görüntüsü dış yazımı ezmez", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    mod.noteExternalBrightness(88);
+    const refreshing = mod.refresh(40, 0); // anlık görüntü rev=0; yazım rev=1
+    await until(() => state.themeGet.length === 1);
+    state.themeGet[0].resolve(["ss-dusk", "dark"]);
+    await refreshing;
+    assert.equal(mod.S.lastAppliedBright, 88, "güncel rev kazanmalı");
+  } finally {
+    await server.close();
+  }
+});
+
+test("parlaklık bilinmiyorken kısayol gerçek okuma olmadan yazmaz", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.brightGetValue = null;
+    await mod.stepBrightness(5);
+    const writes = state.calls.filter((c) => c === "brightness_set");
+    assert.equal(writes.length, 0, "bilinmeyen değerden +5 yazılmamalı");
+    assert.equal(mod.S.brightKnown, false);
+  } finally {
+    await server.close();
+  }
+});
+
+test("kısayol bilinmeyen değeri gerçek okumayla çözer ve ondan adımlar", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.brightGetValue = 50;
+    state.brightSetValue = 55;
+    await mod.stepBrightness(5);
+    assert.ok(state.calls.includes("brightness_set"));
+    assert.equal(mod.S.lastAppliedBright, 55);
+  } finally {
+    await server.close();
+  }
+});
+
+test("gerçek 0 geri okuması doğrulanan değer sayılır, istenen değere çevrilmez", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.brightGetValue = 10;
+    state.brightSetValue = 0; // sürücü yazımı 0 olarak onayladı
+    await mod.stepBrightness(5);
+    assert.equal(mod.S.lastAppliedBright, 0, "verified 0 aynen durur");
+    assert.equal(mod.S.brightKnown, true);
+  } finally {
+    await server.close();
+  }
+});
+
+test("kısayol gece penceresi dışında 0 hedefi yazmaz", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.brightGetValue = 5;
+    state.brightSetValue = 1;
+    // 1 Temmuz 12:00 — gece penceresi (00:00–01:30) dışında.
+    await mod.stepBrightness(-10, new Date(2026, 6, 1, 12, 0, 0));
+    const write = state.calls.includes("brightness_set");
+    assert.ok(write, "sıfıra inmek yerine en düşük güvenli değere yazılmalı");
+    assert.equal(mod.S.lastAppliedBright, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test("log geri alma anahtarı genel tema geri almasını gölgelemez", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    const cleared = mod.clearLogs();
+    await until(() => state.clear.length === 1);
+    state.clear[0].resolve(31);
+    assert.equal(await cleared, "cleared");
+    assert.equal(mod.S.logUndo?.token, 31);
+
+    mod.S.undoStack.push({ name: "eski", mode: "dark", value: 60 });
+    const undoing = mod.undo();
+    await until(() => state.theme.length === 1);
+    assert.equal((state.theme[0].args as any).name, "eski", "tema geri alınmalı");
+    state.theme[0].resolve(undefined);
+    await until(() => state.themeGet.length === 1);
+    state.themeGet[0].resolve(["eski", "dark"]);
+    await undoing;
+    assert.equal(
+      state.calls.filter((c) => c === "log_restore_undo").length,
+      0,
+      "genel geri al log snapshot'ını tüketmemeli",
+    );
+    assert.equal(mod.S.logUndo?.token, 31, "log anahtarı toast için korunur");
   } finally {
     await server.close();
   }
