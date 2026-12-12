@@ -1047,6 +1047,10 @@ input[type="range"]::-webkit-slider-thumb {
   pointer-events: none;
 }
 
+.hero[data-bright-known="false"] :is(#dial-arc, #dial-halo, #dial-dot) {
+  display: none;
+}
+
 .hero-glass {
   position: relative;
   width: var(--dial);
@@ -1080,15 +1084,14 @@ input[type="range"]::-webkit-slider-thumb {
 
 .hero-target {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 3px 7px;
+  gap: 7px;
   font-family: var(--font-num);
   font-size: clamp(10px, 1vh, 13px);
   color: var(--ref);
   opacity: 0.9;
-  max-width: 86%;
+  max-width: 100%;
   line-height: 1.35;
   text-align: center;
   overflow-wrap: anywhere;
@@ -1097,17 +1100,16 @@ input[type="range"]::-webkit-slider-thumb {
 .hero-target-d {
   width: 7px;
   height: 7px;
+  margin-top: calc((1.35em - 7px) / 2);
   border: 1px solid var(--ref);
   transform: rotate(45deg);
   flex: none;
   opacity: 0.9;
 }
 
-/* mod rozeti: kadranın sağ üstünde, çemberin içinde kalır */
+/* mod rozeti, hedef işaretiyle çakışmaması için durum şeridinde */
 .hero-badge {
-  position: absolute;
-  top: 18%;
-  right: 4%;
+  flex: none;
   font-family: var(--font-num);
   font-size: 10px;
   color: var(--live);
@@ -1116,12 +1118,9 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 99px;
   padding: 3px 8px;
   white-space: nowrap;
-  max-width: 46%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* kadranın ALTINDAKİ tek şerit: durum + tazelik + aktivite */
+/* kadranın ALTINDAKİ şerit: kip + durum + tazelik + aktivite */
 .hero-strip {
   flex: none;
   display: flex;
@@ -1187,6 +1186,19 @@ input[type="range"]::-webkit-slider-thumb {
 
 .hero-strip .hero-activity.fade {
   opacity: 0.35;
+}
+
+html[data-hero="calm"] .hero-target,
+html[data-hero="calm"] #dial-arc-target,
+html[data-hero="calm"] #dial-target,
+html[data-hero="calm"] .hero-badge,
+html[data-hero="calm"] #explain-line,
+html[data-hero="calm"] .hero-strip .hero-activity {
+  display: none;
+}
+
+html[data-hero="calm"] .hero-strip {
+  justify-content: center;
 }
 
 .hero-compat {
@@ -2861,6 +2873,7 @@ body:has(#onboard:not([hidden])) #toast-host {
 .spark-ticks {
   display: flex;
   justify-content: space-between;
+  width: 100%;
   font-family: var(--font-num);
   font-size: 9.5px;
   color: var(--text-4);

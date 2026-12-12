@@ -16,10 +16,10 @@
      camFresh?, camAgeMs?, lastCamError? }
      brightness null/geçersiz = bilinmeyen; gerçek 0 korunur ve parlaklık
      kontrolleri yalnız bilinen değerle açılır (bayat varsayımla yazılmaz).
+     Açık brightness alanı, bekleyen açılış okumasından önceliklidir.
      pausedUntil epoch ms; saniye (≤1e12) ve ISO string çözülür.
      locked/dayOff/target yoksa o alanlar güncellenmez.
-     camFresh=false ise tek satır "ölçüm N dk önce" notu düşer; "bayat"
-     denmez (kamera kadansı 5/15 dk olabilir).
+     camFresh=false ise ölçüm yaşı, ölçüm yokluğu veya kamera hatası yazılır.
    Slider sürüklenirken (document.activeElement === slider) ss:state
    yalnız yüzde metnini yazar; slider konumunu ezmez.
    ════════════════════════════════════════════════════════════════════ */
@@ -66,6 +66,7 @@ const plusBtn = el<HTMLButtonElement>("fx-plus");
 
 let committed = 0; // son BAŞARILI brightness_set değeri (geri dönüş tabanı)
 let brightKnown = false; // gerçek okuma geldi mi? bilinmeyen 0 sayılmaz
+let receivedBrightnessState = false;
 let targetPct: number | null = null; // ss:state hedefi; yoksa null
 let freshSuffix = ""; // kısa tazelik notu ("ölçüm 6 dk önce")
 let freshTitle = "";
@@ -101,13 +102,14 @@ function renderBrightSub(): void {
   brightSub.title = freshTitle;
 }
 
-/** Yazma hataları görünür; aynı hata kısa süre içinde tekrar basılmaz. */
-function showError(msg: string): void {
-  if (msg === lastErr && errTimer) return;
-  lastErr = msg;
-  if (errTimer) window.clearTimeout(errTimer);
+/** Aynı hata kısa süre içinde tekrar basılmaz. */
+function showError(msg: string, summary = "Ayar yazılamadı"): void {
   const detail = msg.trim();
-  errorEl.textContent = detail ? `Ayar yazılamadı: ${detail}` : "Ayar yazılamadı";
+  const text = detail ? `${summary}: ${detail}` : summary;
+  if (text === lastErr && errTimer) return;
+  lastErr = text;
+  if (errTimer) window.clearTimeout(errTimer);
+  errorEl.textContent = text;
   errorEl.hidden = false;
   errTimer = window.setTimeout(() => {
     errTimer = 0;
@@ -191,6 +193,7 @@ function isFinitePct(value: unknown): value is number {
 
 function applyState(s: SsState): void {
   if (s.brightness !== undefined) {
+    receivedBrightnessState = true;
     if (isFinitePct(s.brightness)) {
       const v = clamp(Math.round(s.brightness), 0, 100);
       setBrightAvailable(true);
@@ -237,13 +240,13 @@ function applyState(s: SsState): void {
     } else if (typeof s.lastCamError === "string" && s.lastCamError.trim()) {
       freshSuffix = "kamera okunamadı";
       freshTitle = `Son kamera hatası: ${s.lastCamError.trim()}`;
-    } else if (isFinitePct(s.camAgeMs) && s.camAgeMs > 0) {
-      const min = Math.max(1, Math.round(s.camAgeMs / 60_000));
-      freshSuffix = `ölçüm ${min} dk önce`;
-      freshTitle = "Taze kamera örneği yok; karar son ölçümle değil.";
+    } else if (isFinitePct(s.camAgeMs) && s.camAgeMs >= 0) {
+      const min = Math.round(s.camAgeMs / 60_000);
+      freshSuffix = min > 0 ? `ölçüm ${min} dk önce` : "ölçüm az önce";
+      freshTitle = "Karar taze kamera ölçümüyle verilmiyor.";
     } else {
-      freshSuffix = "ölçüm eski";
-      freshTitle = "Taze kamera örneği yok.";
+      freshSuffix = "ölçüm yok";
+      freshTitle = "Henüz kamera ölçümü yok.";
     }
   }
   renderBrightSub();
@@ -291,6 +294,7 @@ document.addEventListener("keydown", (ev) => {
 async function boot(): Promise<void> {
   try {
     const v = await invoke<number | null>("brightness_get");
+    if (receivedBrightnessState) return;
     if (isFinitePct(v)) {
       committed = clamp(Math.round(v), 0, 100);
       slider.value = String(committed);
@@ -300,8 +304,9 @@ async function boot(): Promise<void> {
       setBrightAvailable(false);
     }
   } catch (err) {
+    if (receivedBrightnessState) return;
     setBrightAvailable(false);
-    showError(String(err));
+    showError(String(err), "Parlaklık okunamadı");
   }
 }
 

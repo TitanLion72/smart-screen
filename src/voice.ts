@@ -26,7 +26,8 @@ export type VoiceKind =
   | "resume"
   | "wake"
   | "monitor"
-  | "warmth";
+  | "warmth"
+  | "break";
 
 export interface VoiceEvent {
   kind: VoiceKind;
@@ -149,6 +150,11 @@ export function say(e: VoiceEvent): { title: string; body: string } {
       return {
         title: TITLE,
         body: detail ? `Sıcak ton %${detail} — ekran ısındı.` : "Sıcak ton uygulandı.",
+      };
+    case "break":
+      return {
+        title: TITLE,
+        body: "Gözlerini dinlendirmen için 20 saniyeliğine ekrandan uzaklaşmanı öneriyorum.",
       };
     default:
       return { title: TITLE, body: "" };

@@ -1687,10 +1687,16 @@ async function readBattery(): Promise<{ pct: number; charging: boolean } | null>
 
 // ---------- refresh + tick ----------
 
-export async function refresh(current?: number): Promise<void> {
+export async function refresh(current?: number | null): Promise<void> {
   try {
-    const bright = current ?? (await invoke<number>("brightness_get"));
-    S.lastAppliedBright = bright;
+    // null: tur okudu ama değer alamadı; eldeki varsayılanı ölçüm sayma.
+    const bright = credibleBrightness(
+      current === undefined ? await invoke<number | null>("brightness_get") : current,
+    );
+    if (bright !== null) {
+      S.lastAppliedBright = bright;
+      S.brightKnown = true;
+    }
     // v5.1/F4 fix: okuma sırasında daha yeni bir yazım onaylandıysa bayat
     // `theme_get` sonucu `appliedKey`'i ezmez (disk ile UI çelişmesin).
     const ackBefore = themeAckSeq;
@@ -1764,8 +1770,8 @@ export async function stepBrightness(delta: number): Promise<void> {
  * Karar yoluna bırakılsa −25'lik boşta düşüşünden sonra kullanıcı ekrana
  * döndüğünde parlaklık dakikalarca düşük kalıyordu. Ani sıçrama da yok.
  *
- * Dönen değer son yazılan parlaklık; ilk adımda hata olursa `null`.
- * Her adımda `lastWritten` güncellenir — döngü bunu dış müdahale sanmasın.
+ * Dönen değer son doğrulanan parlaklık; doğrulanan adım yoksa `null`.
+ * Doğrulanan her adımda `lastWritten` güncellenir — dış müdahale sayılmaz.
  */
 async function rampBrightnessTo(target: number, from: number): Promise<number | null> {
   const steps = rampSteps(from, target);
@@ -1773,9 +1779,16 @@ async function rampBrightnessTo(target: number, from: number): Promise<number | 
   let last: number | null = null;
   for (let i = 0; i < steps.length; i++) {
     try {
-      const verified = await invoke<number>("brightness_set", { value: steps[i] });
-      last = Math.round(verified || steps[i]);
+      const verified = credibleBrightness(
+        await invoke<number | null>("brightness_set", { value: steps[i] }),
+      );
+      if (verified === null) {
+        log("boşta dönüş parlaklığı doğrulanamadı", "warn");
+        return last;
+      }
+      last = verified;
       S.lastAppliedBright = last;
+      S.brightKnown = true;
       S.lastWritten = { value: last, at: Date.now() };
       render();
     } catch (e) {
@@ -2768,7 +2781,7 @@ async function runTick(reason: TickReason): Promise<void> {
     // Tur sonu: anahtar kapatma tur sürerken geldiyse bekleyen niyet burada
     // tüketilir; kilit/duraklatma hâlâ geçerliyse reconcile yazmadan erteler.
     await consumeBoostIntent("anahtar kapandı");
-    await refresh(appliedNow);
+    await refresh(current === null ? null : appliedNow);
   } catch (e) {
     log("hata: " + String(e), "bad");
     render();
@@ -2790,6 +2803,7 @@ const lastNotifyAt: Record<VoiceKind, number> = {
   wake: 0,
   monitor: 0,
   warmth: 0,
+  break: 0,
 };
 
 /**
@@ -2821,17 +2835,27 @@ async function voiceEvent(kind: VoiceKind, opts: { detail?: string; from?: numbe
 
 // ---------- 20-20-20 ----------
 
-async function notify(title: string, body: string): Promise<void> {
-  if (S.notifyReady) {
-    try {
-      await sendNotification({ title, body });
-      return;
-    } catch {
-      /* fall through to band */
-    }
+/**
+ * 20-20-20 sistem bildirimi.
+ *
+ * Hatırlatıcı kendi opt-in'iyle (`breakEnabled`) çalışır; "Yaptıklarımı haber
+ * ver" (`voiceNotify`) ile karıştırılmaz. Sessiz mod yine de OS bildirimini
+ * susturur. Aynı tür için 15 dk sınırı `shouldNotify` ile korunur: 5 dk
+ * erteleme sonrası bant yine görünür ama sistem bildirimi tekrar etmez.
+ */
+async function notifyBreak(): Promise<void> {
+  const e: VoiceEvent = { kind: "break", now: Date.now() };
+  const quiet = getSetting("voiceQuiet", "0") === "1";
+  if (!shouldNotify(e, lastNotifyAt, { enabled: S.breakEnabled, quiet })) return;
+  const { title, body } = say(e);
+  if (!body) return;
+  lastNotifyAt.break = e.now;
+  if (!S.notifyReady) return;
+  try {
+    await sendNotification({ title, body });
+  } catch {
+    /* bildirim kanalı yoksa bant zaten görünür */
   }
-  S.breakVisible = true;
-  render();
 }
 
 /** Yeni döngü başlatır: uyarı bir kez çıkar, onaylanana kadar tekrar etmez. */
@@ -2893,7 +2917,7 @@ export async function tickBreak(): Promise<void> {
   S.breakState = "alerting";
   S.breakVisible = true;
   render();
-  void notify("20-20-20", "20 saniye uzaklara bak.");
+  void notifyBreak();
 }
 
 // ---------- geçmiş ----------

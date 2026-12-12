@@ -13,6 +13,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "vite";
 import { say, activityLine, shouldNotify, NOTIFY_GAP_MS } from "./voice.ts";
 
 const none = {
@@ -23,6 +27,7 @@ const none = {
   wake: 0,
   monitor: 0,
   warmth: 0,
+  break: 0,
 };
 
 // ---------- cümleler ----------
@@ -157,4 +162,164 @@ test("aktivite satırı saati ve özeti taşır", () => {
 
 test("aktivite satırı: değişmeyen değerde boş", () => {
   assert.equal(activityLine({ kind: "brightness", now: 0, from: 30, to: 30 }), "");
+});
+
+// ---------- 20-20-20 sistem bildirimi ----------
+
+test("mola cümlesi sakin birinci tekil ve 20 saniyeyi söyler", () => {
+  const s = say({ kind: "break", now: 0 });
+  assert.match(s.body, /öneriyorum/);
+  assert.match(s.body, /20 saniye/);
+  assert.equal(/\p{Extended_Pictographic}/u.test(s.title + s.body), false);
+});
+
+test("mola bildirimi de 15 dk sınırına uyar", () => {
+  const last = { ...none, break: 1000 };
+  assert.equal(shouldNotify({ kind: "break", now: 2000 }, last, { enabled: true, quiet: false }), false);
+  assert.equal(
+    shouldNotify({ kind: "break", now: 1000 + NOTIFY_GAP_MS }, last, { enabled: true, quiet: false }),
+    true,
+  );
+});
+
+/**
+ * Gerçek `tickBreak` yolu: 5 dk erteleme sonrası bant yeniden görünür ama
+ * sistem bildirimi 15 dk dolmadan tekrar etmez. Hatırlatıcı opt-in'i
+ * (`breakEnabled`) "Yaptıklarımı haber ver" (`voiceNotify`) anahtarından ayrıdır.
+ */
+async function loadBreakOrchestr(): Promise<{
+  server: Awaited<ReturnType<typeof createServer>>;
+  mod: Record<string, any>;
+}> {
+  const RealDate = Date;
+  let now = new RealDate(2026, 11, 12, 12, 0, 0).getTime();
+  class FakeDate extends RealDate {
+    constructor(...args: any[]) {
+      if (args.length === 0) super(now);
+      else super(...(args as []));
+    }
+    static now(): number {
+      return now;
+    }
+  }
+  (globalThis as any).Date = FakeDate;
+  (globalThis as any).__ssBreakAdvance = (ms: number) => {
+    now += ms;
+  };
+  (globalThis as any).__ssBreakRestoreDate = () => {
+    (globalThis as any).Date = RealDate;
+  };
+
+  const store = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, String(v)),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+    key: (i: number) => [...store.keys()][i] ?? null,
+    get length() {
+      return store.size;
+    },
+  };
+
+  const dir = mkdtempSync(join(tmpdir(), "ss-break-voice-"));
+  const id = Math.random().toString(36).slice(2);
+  writeFileSync(
+    join(dir, "core.js"),
+    `const id = ${JSON.stringify(id)};
+export const invoke = (cmd, args) => globalThis.__ssInvokeById[id](cmd, args);\n`,
+  );
+  writeFileSync(join(dir, "event.js"), `export const emit = async () => {};\n`);
+  writeFileSync(
+    join(dir, "notify.js"),
+    `export const sendNotification = async (n) => { globalThis.__ssNotifs.push(n); };\n`,
+  );
+  writeFileSync(
+    join(dir, "toast.js"),
+    `export const toast = { ok() {}, info() {}, err() {}, action() {}, busy() { return { done() {} }; } };\n`,
+  );
+
+  (globalThis as any).window ??= {
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimeout: (handle: number) => clearTimeout(handle),
+  };
+  (globalThis as any).document ??= { documentElement: { dataset: {} } };
+  (globalThis as any).__ssNotifs = [];
+  const byId = ((globalThis as any).__ssInvokeById ??= {});
+  byId[id] = async (cmd: string): Promise<unknown> => {
+    if (cmd === "idle_seconds") return 0;
+    if (cmd === "foreground_exe") return "explorer.exe";
+    if (cmd === "is_fullscreen") return false;
+    if (cmd === "theme_get") return ["ss-dusk", "dark"];
+    if (cmd === "brightness_get" || cmd === "brightness_set") return 50;
+    if (cmd === "log_lines") return [];
+    if (cmd === "monitor_list") return [];
+    if (cmd === "battery_status") return [100, true];
+    if (cmd === "decide_target") return ["auto", "auto", 50];
+    if (cmd === "decide_level") return "normal";
+    if (cmd === "gamma_verify_warmth") return [0, 0];
+    return null;
+  };
+
+  const server = await createServer({
+    root: process.cwd(),
+    logLevel: "silent",
+    appType: "custom",
+    configFile: false,
+    server: { middlewareMode: true },
+    ssr: { noExternal: true },
+    plugins: [
+      {
+        name: "ss-break-voice-mock",
+        enforce: "pre",
+        resolveId(source: string, importer?: string) {
+          if (source === "@tauri-apps/api/core") return join(dir, "core.js");
+          if (source === "@tauri-apps/api/event") return join(dir, "event.js");
+          if (source === "@tauri-apps/plugin-notification") return join(dir, "notify.js");
+          if (source === "./toast" && importer?.endsWith("orchestr.ts")) return join(dir, "toast.js");
+          return null;
+        },
+      },
+    ],
+  });
+  const mod = (await server.ssrLoadModule("/src/orchestr.ts")) as Record<string, any>;
+  mod.setHooks({ log() {}, render() {}, renderEditor() {}, syncLists() {} });
+  mod.S.breakEnabled = true;
+  mod.S.breakState = "waiting";
+  mod.S.breakDueAt = now;
+  mod.S.notifyReady = true;
+  return { server, mod };
+}
+
+test("5 dk erteleme sonrası bant görünür ama OS bildirimi 15 dk sınırını aşmaz", async () => {
+  const { server, mod } = await loadBreakOrchestr();
+  try {
+    (globalThis as any).localStorage.setItem("ss:voiceNotify", "0");
+    await mod.tickBreak();
+    assert.equal((globalThis as any).__ssNotifs.length, 1, "hatırlatıcı kendi opt-in'iyle bildirir");
+    assert.equal(mod.S.breakVisible, true, "ilk uyarıda bant görünür");
+
+    mod.snoozeBreak();
+    (globalThis as any).__ssBreakAdvance(5 * 60_000);
+    await mod.tickBreak();
+    assert.equal((globalThis as any).__ssNotifs.length, 1, "15 dk dolmadan ikinci OS bildirimi yok");
+    assert.equal(mod.S.breakVisible, true, "erteleme sonrası bant yine görünür");
+    assert.equal(mod.S.breakState, "alerting", "uyarı yine tek seferlik alerting durumunda");
+  } finally {
+    (globalThis as any).__ssBreakRestoreDate();
+    await server.close();
+  }
+});
+
+test("sessiz modda mola OS bildirimi susar, bant görünür kalır", async () => {
+  const { server, mod } = await loadBreakOrchestr();
+  try {
+    (globalThis as any).localStorage.setItem("ss:voiceQuiet", "1");
+    await mod.tickBreak();
+    assert.equal((globalThis as any).__ssNotifs.length, 0, "sessiz mod OS bildirimini susturur");
+    assert.equal(mod.S.breakVisible, true, "uygulama içi bant sessiz moddan etkilenmez");
+  } finally {
+    (globalThis as any).__ssBreakRestoreDate();
+    await server.close();
+  }
 });

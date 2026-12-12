@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 # CodeQL actions/missing-workflow-permissions: en az yetki.
@@ -11,6 +12,18 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Etiket denetimi betiğin içinde: yalnız GITHUB_REF_TYPE=tag iken
+      # GITHUB_REF_NAME karşılaştırılır; dal adı etiket sanılmaz.
+      - name: Sürüm tutarlılığı
+        run: node tools/check-version.mjs
+
   rust:
     runs-on: windows-latest
     steps:
@@ -63,3 +76,32 @@ jobs:
       - name: Guvenlik kapisi (sir/enjeksiyon/CSP/yetki)
         run: npm.cmd run check:security
       - run: npm.cmd run build
+
+  browser:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Kök bağımlılıklar (kilitli)
+        run: npm.cmd ci
+      - name: Birim testleri (karar motoru)
+        run: npm.cmd test
+      - name: Tasarım token'lari (hex yasagi + kontrast)
+        run: npm.cmd run check:tokens
+      - name: Guvenlik kapisi (sir/enjeksiyon/CSP/yetki)
+        run: npm.cmd run check:security
+      - name: Guvenlik kapisinin kendi testi
+        run: npm.cmd run test:security
+      - name: Derleme (QA gerçek dist'i okur)
+        run: npm.cmd run build
+      - name: QA bağımlılıkları (kilitli yerel Playwright)
+        run: npm.cmd ci
+        working-directory: qa
+      - name: Playwright Chromium
+        run: npm.cmd exec playwright install chromium
+        working-directory: qa
+      - name: Görsel/işlevsel QA
+        run: node run.mjs
+        working-directory: qa

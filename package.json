@@ -1,7 +1,7 @@
 {
   "name": "smart-screen",
   "private": true,
-  "version": "5.0.0",
+  "version": "5.1.0",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "check:tokens": "node tools/check-tokens.mjs",
     "check:security": "node tools/security-check.mjs",
     "check:security:deps": "node tools/security-check.mjs --deps",
+    "check:version": "node tools/check-version.mjs",
     "test:security": "node qa/security-selftest.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
@@ -24,7 +25,7 @@
     "site:shots": "node tools/site2-shots.mjs",
     "site:check": "node tools/site2-check.mjs",
     "site:publish": "node tools/site-publish.mjs",
-    "verify": "npm run test && npm run check:tokens && npm run check:security && npm run test:security && npm run build"
+    "verify": "npm run test && npm run check:tokens && npm run check:security && npm run test:security && npm run check:version && npm run build"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
