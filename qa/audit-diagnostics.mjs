@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 TitanLion72
 /* ────────────────────────────────────────────────────────────────────
-   qa/audit-diagnostics.mjs — "Kontrol" (tanılama) kartı, v2.10
+   qa/audit-diagnostics.mjs — "Kontrol" (tanılama) kartı, v5.1
 
    Üründe "bir şey çalışmıyorsa neden" sorusunun cevabı yoktu: gamma,
    DDC/CI, HDR ve parlaklık yazımı yalnız log'a gömülüydü. Bu araç
@@ -14,9 +14,12 @@
      4. Tanılama hiçbir şeyi değiştirmez: parlaklık/gamma yazımı yok.
      5. Sıcak ton kapalıyken backend'e warmth=0 gider (rampa yazılmaz).
      6. Backend hatası uygulamayı düşürmez; görünür hata toast'ı çıkar.
+     7. v5.1 optik kart: satır ızgarası/yoğunluğu, ölçülmüş WCAG kontrastı,
+        760×600 / 1040×740 / 1280×800 taşma ve gerçek düğme erişimi.
+        Kaldırılan palet/şablon katmanı geri gelirse denetim düşer.
 
    Kullanım:  node audit-diagnostics.mjs     (önce `npm run build`)
-   Kareler:   qa/audit/diag-*.png
+   Kareler:   qa/audit/diag-{desktop-1040,min-760,wide-1280}.png
    ──────────────────────────────────────────────────────────────────── */
 
 import { chromium } from "playwright";
@@ -82,7 +85,7 @@ const REPORT = {
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({
-  viewport: { width: 1040, height: 900 },
+  viewport: { width: 1040, height: 740 },
   permissions: ["clipboard-read", "clipboard-write"],
 });
 const page = await ctx.newPage();
@@ -218,7 +221,9 @@ const clip = await page.evaluate(() => navigator.clipboard.readText());
 check(clip.startsWith("smart-screen 9.9.9-qa"), `pano başlığı yanlış: "${clip.slice(0, 40)}"`);
 check(/\[SORUN\]\s+Monitörler/.test(clip), "pano raporunda sorun satırı yok");
 check(/\[uyarı\]\s+Sıcak ton sürücüsü/.test(clip), "pano raporunda uyarı satırı yok");
-check(clip.includes("palet:"), "pano raporunda palet özeti yok");
+// v5.1: palet özeti kaldırıldı — rapor artık gerçek tema kimliğini taşır.
+check(clip.includes("tema:"), "pano raporunda tema satırı yok");
+check(/^smart-screen .+ · /.test(clip.split("\n")[0]), "pano başlığı sürüm+OS taşımıyor");
 const t2 = await toastText();
 check(/kopyalandı/i.test(t2), `kopyalama toast'ı yok: "${t2}"`);
 console.log(`   ${clip.length} karakter panoda ✓`);
@@ -289,77 +294,183 @@ const alive = await page.evaluate(() => Boolean(document.getElementById("diag-ru
 check(alive, "hata sonrası kart DOM'dan düştü");
 console.log("   hata toast'ı çıktı, kart ayakta ✓");
 
-// ── 7) Taşma + kareler ─────────────────────────────────────────────
-console.log("7) taşma ve kareler");
-const wide = await page.evaluate(() => {
-  const list = document.getElementById("diag-list");
-  return list ? list.scrollWidth - list.clientWidth : -1;
-});
-check(wide <= 1, `#diag-list yatay taşıyor (${wide}px)`);
-const pageOverflow = await page.evaluate(
-  () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-);
-check(pageOverflow <= 1, `sayfa yatay taşıyor (${pageOverflow}px)`);
+// ── 7) Optik kart: yoğunluk, kontrast, en küçük/masaüstü/geniş ──────
+console.log("7) optik kart · yoğunluk · kontrast · taşma");
 
-// Pencere en küçük boyutu (tauri.conf minWidth 760) — kart orada da sığmalı.
-await page.setViewportSize({ width: 760, height: 600 });
-await page.waitForTimeout(300);
-const narrowOverflow = await page.evaluate(() => {
-  const list = document.getElementById("diag-list");
-  return list ? list.scrollWidth - list.clientWidth : -1;
-});
-check(narrowOverflow <= 1, `760px'te #diag-list yatay taşıyor (${narrowOverflow}px)`);
-const narrowPage = await page.evaluate(
-  () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-);
-check(narrowPage <= 1, `760px'te sayfa yatay taşıyor (${narrowPage}px)`);
-await page.setViewportSize({ width: 1040, height: 900 });
-await page.waitForTimeout(250);
-
-// Palet gerçekten uygulanıyor mu? (Yanlış id ile sessizce koyu kare almayalım.)
-const bgOf = (pal) =>
-  page.evaluate((p) => {
-    document.documentElement.dataset.theme = p;
-    return getComputedStyle(document.documentElement).getPropertyValue("--bg-0").trim();
-  }, pal);
-const bgObsidyen = await bgOf("obsidyen");
-const bgFildisi = await bgOf("fildisi");
-check(
-  bgObsidyen !== "" && bgFildisi !== "" && bgObsidyen !== bgFildisi,
-  `palet uygulanmıyor: obsidyen=${bgObsidyen} fildisi=${bgFildisi}`,
-);
-
-// Hata durumundan temiz bir rapora dönüp kareleri al.
+// Hata yolundan temiz bir rapora dön: satırlar geri gelmeli (imza "değişmedi"
+// sanıp boş liste bırakma regresyonu).
 await page.evaluate(() => {
   window.__diag.fail = false;
 });
 await page.locator("#diag-run").click();
 await page.waitForTimeout(500);
-// Regresyon: hata sonrası AYNI rapor yeniden koşunca satırlar dönmeli
-// (imza "değişmedi" sanıp boş liste bırakıyordu).
 const recovered = await page.locator("#diag-list .diag-row").count();
 check(recovered === REPORT.checks.length, `hata sonrası satırlar dönmedi: ${recovered}`);
 check(!(await page.locator("#diag-copy").isDisabled()), "hata sonrası kopyala kapalı kaldı");
 
-const shots = [
-  ["bento", "obsidyen"],
-  ["sahne", "obsidyen"],
-  ["dergi", "obsidyen"],
-  ["konsol", "obsidyen"],
-  ["bento", "fildisi"],
+// v5.1: çalışma anında palet/şablon katmanı YOK. Bu denetim geri gelirse
+// (data-theme/data-template yazımı veya templates.css bağlantısı) düşer.
+const retired = await page.evaluate(() => ({
+  theme: document.documentElement.dataset.theme ?? null,
+  template: document.documentElement.dataset.template ?? null,
+  styles: [...document.querySelectorAll('link[rel="stylesheet"]')].map((l) => l.getAttribute("href") || ""),
+  scripts: [...document.scripts].map((s) => s.getAttribute("src") || ""),
+}));
+check(retired.theme === null && retired.template === null,
+  `kaldırılan katman geri gelmiş: data-theme=${retired.theme} data-template=${retired.template}`);
+check(!retired.styles.some((h) => /templates\.css/.test(h)), "templates.css yeniden bağlanmış");
+check(!retired.scripts.some((s) => /scene/.test(s)), "kaldırılan scene betiği yeniden yükleniyor");
+
+const metrics = () =>
+  page.evaluate(() => {
+    const list = document.getElementById("diag-list");
+    const rows = [...list.querySelectorAll(".diag-row")];
+    return {
+      listOver: list.scrollWidth - list.clientWidth,
+      rows: rows.map((r) => {
+        const rr = r.getBoundingClientRect();
+        const label = r.querySelector(".diag-label");
+        const detail = r.querySelector(".diag-detail");
+        const cs = getComputedStyle(r);
+        return {
+          status: r.dataset.status,
+          h: rr.height,
+          padBottom: parseFloat(cs.paddingBottom),
+          display: cs.display,
+          cols: cs.gridTemplateColumns.split(" ").length,
+          over: Math.max(0, r.scrollWidth - r.clientWidth),
+          labelOver: label ? Math.max(0, label.scrollWidth - label.clientWidth) : 0,
+          detailOver: detail ? Math.max(0, detail.scrollWidth - detail.clientWidth) : 0,
+        };
+      }),
+    };
+  });
+
+// Kontrast: WCAG 2.1 oranı, gerçek hesaplanmış renklerden (token varsayımı yok).
+const contrastOf = (sel) =>
+  page.evaluate((s) => {
+    const el = document.querySelector(s);
+    if (!el) return null;
+    const parse = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+    const lum = ([r, g, b]) => {
+      const ch = [r, g, b].map((v) => {
+        const x = v / 255;
+        return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    };
+    const blend = (fg, bg) => {
+      const a = fg.length >= 4 ? fg[3] : 1;
+      return [0, 1, 2].map((i) => Math.round(fg[i] * a + bg[i] * (1 - a)));
+    };
+    let bg = [0, 0, 0];
+    for (let n = el; n; n = n.parentElement) {
+      const c = parse(getComputedStyle(n).backgroundColor);
+      if (c.length >= 3 && (c[3] ?? 1) > 0.001) {
+        bg = blend(c, bg);
+        if ((c[3] ?? 1) >= 1) break;
+      }
+    }
+    const fg = parse(getComputedStyle(el).color);
+    const l1 = lum(fg);
+    const l2 = lum(bg);
+    return Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
+  }, sel);
+
+const textTargets = [
+  ["#diag-list .diag-label", "kontrol etiketi"],
+  ["#diag-list .diag-detail", "kontrol ayrıntısı"],
+  ['#diag-list .diag-row[data-status="bad"] .diag-action', "sorun ipucu"],
+  ["#diag-stamp", "zaman damgası"],
+  ["#diag-box > .hint", "kart açıklaması"],
 ];
-for (const [tpl, pal] of shots) {
-  await page.evaluate(
-    ([t, p]) => {
-      document.documentElement.dataset.template = t;
-      document.documentElement.dataset.theme = p;
-    },
-    [tpl, pal],
+for (const [sel, name] of textTargets) {
+  const ratio = await contrastOf(sel);
+  check(ratio !== null, `${name} DOM'da yok: ${sel}`);
+  check(ratio >= 4.5, `${name} kontrastı ${ratio}:1 (< 4.5 WCAG AA)`);
+  console.log(`   ${name}: ${ratio}:1 ✓`);
+}
+const dotRatios = {};
+for (const st of ["ok", "warn", "bad"]) {
+  dotRatios[st] = await contrastOf(`#diag-list .diag-row[data-status="${st}"] .diag-dot`);
+  check(dotRatios[st] >= 3, `${st} durum noktası kontrastı ${dotRatios[st]}:1 (< 3)`);
+}
+check(new Set(Object.values(dotRatios)).size >= 2, "durum noktaları aynı renge çökmüş");
+
+const assertDiagLayout = async (label) => {
+  const m = await metrics();
+  check(m.listOver <= 1, `${label}: #diag-list yatay taşıyor (${m.listOver}px)`);
+  const pageOver = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
-  await page.waitForTimeout(200);
+  check(pageOver <= 1, `${label}: sayfa yatay taşıyor (${pageOver}px)`);
+  check(m.rows.length === REPORT.checks.length, `${label}: satır sayısı ${m.rows.length}`);
+  for (const r of m.rows) {
+    check(r.display === "grid" && r.cols === 3, `${label}: satır optik ızgara değil (${r.display}/${r.cols})`);
+    check(r.h >= 20 && r.h <= 56, `${label}: satır yoğunluğu bozuk (${r.h.toFixed(1)}px)`);
+    check(r.padBottom >= 2 && r.padBottom <= 10, `${label}: satır iç boşluğu ${r.padBottom}px`);
+    check(r.over <= 1 && r.labelOver <= 1 && r.detailOver <= 1,
+      `${label}: satır metni kırpılıyor (${r.over}/${r.labelOver}/${r.detailOver})`);
+  }
+  // Gerçek denetimler: düğmeler görünür ve üstte başka katman yok.
+  for (const id of ["diag-run", "diag-copy", "diag-log"]) {
+    const loc = page.locator("#" + id);
+    await loc.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(60);
+    const p = await page.evaluate((sel) => {
+      const n = document.querySelector(sel);
+      const r = n.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { inView: r.bottom <= innerHeight && r.top >= 0, hit: !!hit && (hit === n || n.contains(hit)) };
+    }, "#" + id);
+    check(p.inView && p.hit, `${label}: #${id} görünür/tıklanabilir değil`);
+  }
+  return m;
+};
+
+await page.setViewportSize({ width: 1040, height: 740 });
+await page.waitForTimeout(300);
+await page.locator("#diag-box").scrollIntoViewIfNeeded();
+await page.waitForTimeout(200);
+const desk = await assertDiagLayout("1040×740");
+// Masaüstü yoğunluğu: kartın bir ekranında en az 4 kontrol satırı görünmeli.
+const rowsInView = await page.evaluate(() =>
+  [...document.querySelectorAll("#diag-list .diag-row")].filter((r) => {
+    const rr = r.getBoundingClientRect();
+    return rr.top >= 0 && rr.bottom <= innerHeight;
+  }).length,
+);
+check(rowsInView >= 4, `1040×740'ta görünür kontrol satırı ${rowsInView} (< 4)`);
+console.log(`   1040×740: ${desk.rows.length} satır, ${rowsInView} görünür, yoğunluk ✓`);
+
+// Pencere en küçük boyutu (tauri.conf minWidth 760) — kart orada da sığmalı.
+await page.setViewportSize({ width: 760, height: 600 });
+await page.waitForTimeout(300);
+await page.locator("#diag-box").scrollIntoViewIfNeeded();
+await page.waitForTimeout(200);
+await assertDiagLayout("760×600");
+console.log("   760×600: taşma yok, kontroller erişilebilir ✓");
+
+// Geniş masaüstü: satırlar dağılmamalı, ölçüler korunmalı.
+await page.setViewportSize({ width: 1280, height: 800 });
+await page.waitForTimeout(300);
+await page.locator("#diag-box").scrollIntoViewIfNeeded();
+await page.waitForTimeout(200);
+await assertDiagLayout("1280×800");
+console.log("   1280×800: geniş yerleşim korunuyor ✓");
+
+// Hata durumundan temiz bir rapora dönüldü; kareleri al.
+const shots = [
+  [1040, 740, "diag-desktop-1040.png"],
+  [760, 600, "diag-min-760.png"],
+  [1280, 800, "diag-wide-1280.png"],
+];
+for (const [width, height, name] of shots) {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(250);
   await page.locator("#diag-box").scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
-  await page.screenshot({ path: join(out, `diag-${tpl}-${pal}.png`), fullPage: false });
+  await page.screenshot({ path: join(out, name), fullPage: false });
 }
 
 await browser.close();

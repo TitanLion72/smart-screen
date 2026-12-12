@@ -1885,7 +1885,10 @@ html[data-hero="calm"] .hero-strip {
 }
 
 #profile-editor {
-  min-height: 0;
+  /* Dikey akışta küçülmesin: min-height:0 flex kolonunda editörü içeriğinin
+     altına sıkıştırıp etiketleri kaydet çubuğunun altında bırakıyordu. */
+  min-height: auto;
+  flex: none;
   width: 100%;
   max-width: var(--settings-readable);
   margin-inline: auto;
@@ -2178,11 +2181,84 @@ details.advanced {
   gap: var(--sp-3);
 }
 
-/* tanılama */
+/* tanılama — optik enstrüman: kart yığını değil, hairline ile ayrılan
+   okuma satırları. v5 yeniden yazımında satır stilleri düşmüştü; nokta ve
+   metin bitişik kalıyordu (önce/sonra kareleri qa/audit/ altında). */
 .diag-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
+  min-width: 0;
+}
+
+.diag-empty {
+  padding: var(--sp-2) 0;
+}
+
+.diag-row {
+  display: grid;
+  grid-template-columns: 16px minmax(112px, 168px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-2) var(--sp-3);
+  padding: 5px 0;
+  border-top: 1px solid var(--hair-soft);
+  font-size: 12px;
+  color: var(--text-2);
+  min-width: 0;
+}
+
+.diag-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.diag-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-family: var(--font-num);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.diag-row[data-status="ok"] .diag-dot {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.diag-row[data-status="warn"] .diag-dot {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.diag-row[data-status="bad"] .diag-dot {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.diag-label {
+  color: var(--text-1);
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diag-detail {
+  color: var(--text-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diag-action {
+  grid-column: 2 / -1;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+  min-width: 0;
 }
 
 /* denetim (kontrast) listesi */

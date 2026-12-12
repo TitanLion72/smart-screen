@@ -25,6 +25,8 @@ const distDir = join(qaDir, "..", "dist");
 /** Statik sunucunun asla dışına çıkmayacağı kök (path injection koruması). */
 const DIST_ROOT = resolve(distDir);
 const shotDir = join(qaDir, "shots");
+// Elle doğrulama kareleri: rapor bu yolları verir (kalıcı kanıt qa/shots'ta).
+const tempShotDir = join(process.env.TEMP ?? qaDir, "opencode", "smart-screen-v51");
 
 // Bayat dist koruması: src/ içindeki en yeni dosya dist/index.html'den yeniyse
 // test edilen kod eski demektir. Sessizce eski kodu test etmek, v2.3.0'daki
@@ -383,6 +385,7 @@ function check(cond, label, detail) {
 
 async function run() {
   await mkdir(shotDir, { recursive: true });
+  await mkdir(tempShotDir, { recursive: true });
 
   // Q1 sözleşmesi: kullanıcı yolunu taklit eden sentetik tıklama kalmamalı —
   // sekme/çip/switch/tag-x gerçek Playwright locator tıklamasıdır. Kendi
@@ -1175,7 +1178,6 @@ async function run() {
     await page.locator("#pf-apps-editor").scrollIntoViewIfNeeded();
     // Gerçek kullanıcı yolu: etiketin "×" düğmesine locator ile tıkla.
     const firstTagX = page.locator("#pf-apps-editor .tag-pill .tag-x").first();
-    await firstTagX.evaluate((n) => n.scrollIntoView({ block: "center" }));
     await firstTagX.click();
     await page.waitForTimeout(200);
     const pillsAfterRemove = await page.locator("#pf-apps-editor .tag-pill").count();
@@ -1191,10 +1193,9 @@ async function run() {
     // 2) Liste tamamen bosaltilirsa "Geri getir" tohum listesini doldurur.
     while ((await page.locator("#pf-apps-editor .tag-pill .tag-x").count()) > 0) {
       await dismissToasts(page);
-    await page.locator("#pf-apps-editor").scrollIntoViewIfNeeded();
-    const tagX = page.locator("#pf-apps-editor .tag-pill .tag-x").first();
-    await tagX.evaluate((n) => n.scrollIntoView({ block: "center" }));
-    await tagX.click();
+      await page.locator("#pf-apps-editor").scrollIntoViewIfNeeded();
+      const tagX = page.locator("#pf-apps-editor .tag-pill .tag-x").first();
+      await tagX.click();
       await page.waitForTimeout(120);
       await dismissToasts(page);
     }
@@ -2323,6 +2324,175 @@ async function run() {
   //     - 28 kombinasyonun karesi gözle incelemek için diske düşüyor
   // v5: palet sistemi kaldırıldı — bu senaryo silindi
 
+
+  // 23. Profil editörü en küçük (760/800) ve masaüstü (1040/1280) genişlik:
+  //     etiketler kaydet çubuğunun altında kalmamalı, Kaydet/Vazgeç gerçekten
+  //     tıklanabilir olmalı. Ölçü kaydırmadan bağımsızdır; tıklamalar locator
+  //     ile yapılır (force/sentetik tıklama/programatik kaydırma yok).
+  await scenario(
+    "catppuccin-macchiato",
+    "dark",
+    async ({ page, openTab, shot }) => {
+      await openTab("profiles");
+      const openWork = async () => {
+        if (await page.locator("#pf-list-view").isHidden()) {
+          await page.locator("#pf-back").click();
+          await page.waitForTimeout(200);
+        }
+        await page
+          .locator("#profile-cards .profile-card")
+          .filter({ hasText: "İş" })
+          .first()
+          .locator(".pc-name")
+          .click();
+        await page.waitForTimeout(300);
+      };
+      const probe = (sels) =>
+        page.evaluate((list) => {
+          const vp = { w: innerWidth, h: innerHeight };
+          const one = (n) => {
+            const r = n.getBoundingClientRect();
+            const inView =
+              r.width > 0 && r.top >= 0 && r.bottom <= vp.h && r.left >= 0 && r.right <= vp.w;
+            const hit = inView
+              ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+              : null;
+            return { inView, hit: !!hit && (hit === n || n.contains(hit)) };
+          };
+          return Object.fromEntries(list.map(([key, sel]) => [key, one(document.querySelector(sel))]));
+        }, sels);
+
+      const sizes = [
+        [760, 600, "min-760"],
+        [800, 600, "min-800"],
+        [1040, 740, "desktop-1040"],
+        [1280, 800, "wide-1280"],
+      ];
+      for (const [width, height, label] of sizes) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(350);
+        await openWork();
+
+        // Örtüşme ölçüsü kaydırma-bağımsız: iki kutu birlikte kayar, editörün
+        // alt kenarı kaydet çubuğunun üst kenarını geçmemeli. Ayrıca editörün
+        // içeriği kendi kutusundan taşmamalı — asıl kusur buydu (etiketler
+        // kutunun dışına çıkıp çubuğun altında kalıyordu).
+        const geo = await page.evaluate(() => {
+          const ed = document.querySelector("#profile-editor").getBoundingClientRect();
+          const sb = document.querySelector("#pf-savebar").getBoundingClientRect();
+          const apps = document.querySelector("#pf-apps-editor").getBoundingClientRect();
+          const lastEl = [...document.querySelectorAll("#profile-editor *")].reduce(
+            (max, n) => Math.max(max, n.getBoundingClientRect().bottom),
+            0,
+          );
+          const pageEl = document.querySelector("#page-profiles");
+          return {
+            edBottom: ed.bottom,
+            sbTop: sb.top,
+            appsBottom: apps.bottom,
+            contentBottom: lastEl,
+            split: pageEl.classList.contains("pf-split"),
+            listVisible: !document.querySelector("#pf-list-view").hidden,
+            hOver: pageEl.scrollWidth - pageEl.clientWidth,
+          };
+        });
+        check(
+          geo.edBottom <= geo.sbTop + 0.5,
+          "pf-geometri",
+          `${label}: editör (alt ${geo.edBottom.toFixed(1)}) kaydet çubuğuna (üst ${geo.sbTop.toFixed(1)}) giriyor`,
+        );
+        check(
+          geo.contentBottom <= geo.edBottom + 0.5,
+          "pf-geometri",
+          `${label}: editör içeriği kutusundan taşıyor (içerik alt ${geo.contentBottom.toFixed(1)} > editör alt ${geo.edBottom.toFixed(1)})`,
+        );
+        check(
+          geo.appsBottom <= geo.edBottom + 0.5,
+          "pf-geometri",
+          `${label}: etiket kutusu editörün dışına çıkıyor (${geo.appsBottom.toFixed(1)} > ${geo.edBottom.toFixed(1)})`,
+        );
+        check(geo.hOver <= 1, "pf-geometri", `${label}: profil sayfası yatay taşıyor (${geo.hOver}px)`);
+        const wide = width >= 1181;
+        check(geo.split === wide, "pf-geometri", `${label}: pf-split=${geo.split} (beklenen ${wide})`);
+        check(
+          geo.listVisible === wide,
+          "pf-geometri",
+          `${label}: liste görünürlüğü split ile uyuşmuyor`,
+        );
+
+        // Gerçek kullanıcı yolunun karşılığı: kaydet çubuğuna kaydır, etiket ve
+        // Kaydet'in üstünde başka katman olmadığını doğrula.
+        await page.locator("#pf-savebar").scrollIntoViewIfNeeded();
+        await page.waitForTimeout(200);
+        const lower = await probe([
+          ["save", "#pf-save"],
+          ["dup", "#pf-duplicate"],
+          ["del", "#pf-delete"],
+        ]);
+        const tags = await page.evaluate(() => {
+          const vp = { w: innerWidth, h: innerHeight };
+          const ed = document.querySelector("#profile-editor").getBoundingClientRect();
+          return [...document.querySelectorAll("#pf-apps-editor .tag-pill .tag-x")].map((n) => {
+            const r = n.getBoundingClientRect();
+            const inView =
+              r.width > 0 && r.top >= 0 && r.bottom <= vp.h && r.left >= 0 && r.right <= vp.w;
+            const inEditor = r.top >= ed.top - 0.5 && r.bottom <= ed.bottom + 0.5;
+            const hit = inView
+              ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+              : null;
+            return { inView, inEditor, hit: !!hit && (hit === n || n.contains(hit)) };
+          });
+        });
+        check(tags.length >= 3, "pf-geometri", `${label}: dolu editörde 3 etiket yok (${tags.length})`);
+        check(
+          tags.every((t) => t.inEditor),
+          "pf-geometri",
+          `${label}: etiket × editör kutusunun dışında: ${JSON.stringify(tags)}`,
+        );
+        check(
+          tags.every((t) => t.inView && t.hit),
+          "pf-geometri",
+          `${label}: etiket × görünür/üstte değil: ${JSON.stringify(tags)}`,
+        );
+        check(lower.save.inView && lower.save.hit, "pf-geometri", `${label}: Kaydet tıklanabilir değil`);
+        check(
+          lower.dup.inView && lower.dup.hit && lower.del.inView && lower.del.hit,
+          "pf-geometri",
+          `${label}: Çoğalt/Sil tıklanabilir değil`,
+        );
+        const tagCount = await page.locator("#pf-apps-editor .tag-pill").count();
+        await page.screenshot({ path: join(tempShotDir, `editor-${label}.png`) });
+
+        // Vazgeç düğmesi: yukarı kaydırıp gerçek tıklama ile listeye dön.
+        await page.locator("#pf-back").scrollIntoViewIfNeeded();
+        await page.waitForTimeout(150);
+        const back = await probe([["back", "#pf-back"]]);
+        check(back.back.inView && back.back.hit, "pf-geometri", `${label}: Vazgeç tıklanabilir değil`);
+
+        // Etiket × gerçek locator tıklaması: kaydırma yardımı çağrılmaz.
+        await page.locator("#pf-apps-editor").scrollIntoViewIfNeeded();
+        await page.waitForTimeout(150);
+        await page.locator("#pf-apps-editor .tag-pill .tag-x").first().click();
+        await page.waitForTimeout(200);
+        const afterTags = await page.locator("#pf-apps-editor .tag-pill").count();
+        check(
+          afterTags === tagCount - 1,
+          "pf-geometri",
+          `${label}: etiket × gerçek tıklamada silmedi (${tagCount} -> ${afterTags})`,
+        );
+        await dismissToasts(page);
+      }
+      // Kaydet gerçekten kaydeder ve listeye döner.
+      await page.locator("#pf-save").scrollIntoViewIfNeeded();
+      await page.locator("#pf-save").click();
+      await page.waitForTimeout(300);
+      check(await page.locator("#pf-list-view").isVisible(), "pf-geometri", "Kaydet listeye dönmedi");
+      await dismissToasts(page);
+      await shot("23-profil-geometri.png");
+    },
+    "firefox.exe",
+    { viewport: { width: 760, height: 600 } },
+  );
 
   await browser.close();
   server.close();
