@@ -2803,6 +2803,7 @@ const lastNotifyAt: Record<VoiceKind, number> = {
   wake: 0,
   monitor: 0,
   warmth: 0,
+  break: 0,
 };
 
 /**
@@ -2834,17 +2835,27 @@ async function voiceEvent(kind: VoiceKind, opts: { detail?: string; from?: numbe
 
 // ---------- 20-20-20 ----------
 
-async function notify(title: string, body: string): Promise<void> {
-  if (S.notifyReady) {
-    try {
-      await sendNotification({ title, body });
-      return;
-    } catch {
-      /* fall through to band */
-    }
+/**
+ * 20-20-20 sistem bildirimi.
+ *
+ * Hatırlatıcı kendi opt-in'iyle (`breakEnabled`) çalışır; "Yaptıklarımı haber
+ * ver" (`voiceNotify`) ile karıştırılmaz. Sessiz mod yine de OS bildirimini
+ * susturur. Aynı tür için 15 dk sınırı `shouldNotify` ile korunur: 5 dk
+ * erteleme sonrası bant yine görünür ama sistem bildirimi tekrar etmez.
+ */
+async function notifyBreak(): Promise<void> {
+  const e: VoiceEvent = { kind: "break", now: Date.now() };
+  const quiet = getSetting("voiceQuiet", "0") === "1";
+  if (!shouldNotify(e, lastNotifyAt, { enabled: S.breakEnabled, quiet })) return;
+  const { title, body } = say(e);
+  if (!body) return;
+  lastNotifyAt.break = e.now;
+  if (!S.notifyReady) return;
+  try {
+    await sendNotification({ title, body });
+  } catch {
+    /* bildirim kanalı yoksa bant zaten görünür */
   }
-  S.breakVisible = true;
-  render();
 }
 
 /** Yeni döngü başlatır: uyarı bir kez çıkar, onaylanana kadar tekrar etmez. */
@@ -2906,7 +2917,7 @@ export async function tickBreak(): Promise<void> {
   S.breakState = "alerting";
   S.breakVisible = true;
   render();
-  void notify("20-20-20", "20 saniye uzaklara bak.");
+  void notifyBreak();
 }
 
 // ---------- geçmiş ----------
