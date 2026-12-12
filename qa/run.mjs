@@ -79,7 +79,7 @@ const buckets = Array.from({ length: 12 }, (_, i) => ({
 
 const stubScript = (themeName, themeMode, exe, opts) => `
 window.__invocations = [];
-window.__licPro = false;
+window.__licPro = ${opts && opts.licPro ? "true" : "false"};
 window.__theme = [${JSON.stringify(themeName)}, ${JSON.stringify(themeMode)}];
 window.__target = ["vesper", "dark", 30];
 // Parlaklık durumu: yazınca okunan değer de değişir (gerçek WMI gibi),
@@ -90,7 +90,13 @@ window.__idle = 0;
 // Sicak ton rampa durumu: __warmReject = surucu yazimi yutuyor senaryosu.
 window.__warm = 0;
 window.__warmReject = false;
+// 1b: kamera hatası sözleşmesi — true iken light_sample reddeder.
+window.__camFail = false;
 window.__logs = ["2026-10-06T20:58:00.000Z | source=auto/auto | level=dark | tone=neutral | desired=30 | applied=30 | theme=vesper/dark | note=izle"];
+// v5.1/F4: temizleme + snapshot Rust'ta atomiktir. Stub gerçek sözleşmeyi
+// taklit eder: tek kullanımlık token, yeni satırları geri getirmede korur.
+window.__logUndo = null;
+window.__logSeq = 0;
 window.__hdrAll = ${JSON.stringify(opts && opts.hdrAll ? opts.hdrAll : [])};
 window.__update = ${
   opts && opts.updateVersion
@@ -151,6 +157,7 @@ window.__TAURI_INTERNALS__ = {
         return args.lum < 34 ? "dark" : args.lum < 80 ? "dim" : args.lum < 150 ? "normal" : "bright";
       case "brightness_floor": return 0;
       case "light_sample":
+        if (window.__camFail) throw "kamera meşgul (QA)";
         // "dim": kamera override'i (dark->ss-night, bright->ss-paper) kararın
         // uzerine binmesin; tema secimi decide_target'dan okunsun.
         return [20.5, 1.0, "dim", "neutral"];
@@ -257,7 +264,12 @@ window.__TAURI_INTERNALS__ = {
         { device: ${JSON.stringify("\\\\.\\DISPLAY2")}, supported: true, increment: 50 },
         { device: ${JSON.stringify("\\\\.\\DISPLAY3")}, supported: false, increment: 0 },
       ];
-      case "monitor_set_color_temp": return null;
+      case "monitor_set_color_temp":
+        // Gerçek kapı (lib.rs): harici monitöre renk sıcaklığı yazma Pro ister.
+        if (!window.__licPro) throw "harici monitöre renk sıcaklığı yazma Pro lisans gerektirir";
+        // v5.1: dönüş düz null değil KelvinOutcome. "written" sürücü kabulüdür
+        // (readback iddiası yok) — orchestr önbelleği komut edilen K ile günceller.
+        return { status: "written", kelvin: Number(args && args.kelvin) };
       case "flyout_hide": return null;
       case "contrast_audit": return [
         { name: "ss-night", mode: "dark", text_on_bg: 8.5, muted_on_bg: 5.9, syntax_min: 4.9, verdict: "AA" },
@@ -285,6 +297,22 @@ window.__TAURI_INTERNALS__ = {
       case "log_clear":
         window.__logs = [];
         return null;
+      case "log_clear_with_undo": {
+        // Boş log'da anahtar null (bos dosyada geri alma yok).
+        if (window.__logs.length === 0) return null;
+        window.__logSeq += 1;
+        window.__logUndo = { token: window.__logSeq, lines: window.__logs.slice() };
+        window.__logs = [];
+        return window.__logUndo.token;
+      }
+      case "log_restore_undo": {
+        const undo = window.__logUndo;
+        if (!undo || !args || args.token !== undo.token) throw "geçersiz geri alma anahtarı";
+        // keep_new: temizlemeden sonra gelen satırlar snapshot'ı yutmasın.
+        window.__logs = undo.lines.concat(window.__logs).slice(-500);
+        window.__logUndo = null;
+        return null;
+      }
       case "open_log": return "C:\\\\Users\\\\qa\\\\.config\\\\opencode\\\\smart-screen.log";
       case "stats_summary": return {
         buckets: ${JSON.stringify(buckets)},
@@ -356,6 +384,22 @@ function check(cond, label, detail) {
 async function run() {
   await mkdir(shotDir, { recursive: true });
 
+  // Q1 sözleşmesi: kullanıcı yolunu taklit eden sentetik tıklama kalmamalı —
+  // sekme/çip/switch/tag-x gerçek Playwright locator tıklamasıdır. Kendi
+  // kaynağımızı tararız; yeni sentetik tıklama eklenirse koşu düşer.
+  const evalToken = "evaluate" + "(";
+  const clickToken = "." + "click(";
+  const selfSource = readFileSync(fileURLToPath(import.meta.url), "utf8");
+  const syntheticClicks = selfSource
+    .split(/\r?\n/)
+    .map((line, i) => [line, i + 1])
+    .filter(([line]) => line.includes(evalToken) && line.includes(clickToken));
+  check(
+    syntheticClicks.length === 0,
+    "qa-kaynak",
+    `sentetik tıklama kaldı (satır: ${syntheticClicks.map(([, n]) => n).join(",")})`,
+  );
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -382,7 +426,8 @@ async function run() {
   const browser = await chromium.launch();
 
   async function scenario(themeName, themeMode, steps, exe, opts) {
-    const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    const viewport = opts && opts.viewport ? opts.viewport : { width: 800, height: 600 };
+    const page = await browser.newPage({ viewport });
     page.on("pageerror", (e) => consoleErrors.push(String(e)));
     page.on("console", (m) => {
       if (m.type() === "error") consoleErrors.push(m.text());
@@ -560,14 +605,58 @@ async function run() {
     await shot("1-bugun.png");
   });
 
+  // 1b. Kamera tazeliği: #fresh-line motorun GERÇEK kararından gelir.
+  //     Taze örnek "N sn önce" + yeşil nokta; kamera hatasında aynı satır
+  //     bayat sınıfı + "kamera okunamadı" der (sabit 90 sn eşiği yok).
+  await scenario("catppuccin-macchiato", "dark", async ({ page, shot }) => {
+    const fresh = page.locator("#fresh-line");
+    const dot = page.locator("#dot-fresh");
+    check(await fresh.isVisible(), "tazelik", "#fresh-line görünmüyor");
+    // Manuel tur taze kamera örneği üretir (light_sample stub'ı başarılı).
+    await page.locator("#now-btn").click();
+    await page.waitForTimeout(600);
+    const freshText = ((await fresh.textContent()) ?? "").trim();
+    check(/sn önce|dk önce/.test(freshText), "tazelik", `taze metin yaş göstermiyor: "${freshText}"`);
+    const dotClass = (await dot.getAttribute("class")) ?? "";
+    check(
+      dotClass.includes("fresh") && !dotClass.includes("stale"),
+      "tazelik",
+      `taze nokta sınıfı yanlış: "${dotClass}"`,
+    );
+    const freshClass = (await fresh.getAttribute("class")) ?? "";
+    check(!freshClass.includes("stale"), "tazelik", `taze satır bayat sınıfında: "${freshClass}"`);
+    const freshTitle = (await fresh.getAttribute("title")) ?? "";
+    check(freshTitle.includes("taze"), "tazelik", `taze açıklaması yok: "${freshTitle}"`);
+
+    // Kamera hatası: motor bayat örneği taze saymaz; satır hata durumuna düşer.
+    await page.evaluate(() => {
+      window.__camFail = true;
+    });
+    await page.locator("#now-btn").click();
+    await page.waitForTimeout(800);
+    const errText = ((await fresh.textContent()) ?? "").trim();
+    check(errText.includes("kamera okunamadı"), "tazelik", `kamera hatası satıra yazılmadı: "${errText}"`);
+    const errClass = (await fresh.getAttribute("class")) ?? "";
+    const errDot = (await dot.getAttribute("class")) ?? "";
+    check(errClass.includes("stale"), "tazelik", `#fresh-line hata sınıfı almadı: "${errClass}"`);
+    check(errDot.includes("stale"), "tazelik", `#dot-fresh hata sınıfı almadı: "${errDot}"`);
+    const errTitle = (await fresh.getAttribute("title")) ?? "";
+    check(
+      errTitle.toLocaleLowerCase("tr").includes("kamera hatası"),
+      "tazelik",
+      `hata açıklaması title'da yok: "${errTitle}"`,
+    );
+    await shot("1b-tazelik.png");
+  });
+
   // 2. Sekme gezinme + kapsam: her sekme kendi sayfasini acar, digeri kapanir.
   await scenario("catppuccin-macchiato", "dark", async ({ page, openTab, shot }) => {
-    // v5: sekmeler Ingilizce (tek kimlik: instrument)
+    // v5.1: sekmeler Türkçe (tek kimlik: instrument); data-tab değerleri sabit.
     const labels = await page.evaluate(() =>
       Array.from(document.querySelectorAll(".tab")).map((t) => (t.textContent ?? "").trim()),
     );
     check(
-      labels.join("|") === "Instrument|Profiles|History|Settings",
+      labels.join("|") === "Durum|Profiller|Geçmiş|Ayarlar",
       "sekme",
       `sekme etiketleri bozuk: ${JSON.stringify(labels)}`,
     );
@@ -672,13 +761,68 @@ async function run() {
     check(calib.includes("Öğrenilen tercih"), "ritim", `ogrenilen tercih gosterimi eksik: "${calib}"`);
     check(await page.locator("#warm-hdr-note").isHidden(), "ritim", "HDR notu hdr yokken gorunuyor");
 
-    await page.locator("#sleep-start").fill("2");
-    await page.locator("#sleep-start").dispatchEvent("change");
-    await page.locator("#sleep-cap").click();
-    await page.waitForTimeout(150);
-    check((await page.locator("#sleep-start").inputValue()) === "2", "ritim", "gece korumasi saati kaydedilmedi");
-    const persisted = await page.evaluate(() => localStorage.getItem("ss:sleepStart"));
-    check(persisted === "2", "ritim", `gece korumasi kalici degil: "${persisted}"`);
+    // v5.1/F3: gece tavanı 0 geçerli bir kullanıcı değeridir; 00:00–01:30
+    // dışında karar yine >0 olur (yapay 8 tabanı yok). Pencereyi 01:00–00:00
+    // kurup tüm saatleri kapsarız; 00:00–01:30'da 0'a izin vardır.
+    const setSleepField = async (sel, value) => {
+      await page.locator(sel).fill(String(value));
+      await page.locator(sel).dispatchEvent("change");
+    };
+    await setSleepField("#sleep-start", 1);
+    await setSleepField("#sleep-end", 0);
+    await setSleepField("#sleep-cap", 0);
+    await page.waitForTimeout(250);
+    check((await page.locator("#sleep-start").inputValue()) === "1", "ritim", "gece korumasi saati kaydedilmedi");
+    check(
+      (await page.evaluate(() => localStorage.getItem("ss:sleepStart"))) === "1",
+      "ritim",
+      "gece korumasi kalici degil",
+    );
+    check(
+      (await page.evaluate(() => localStorage.getItem("ss:sleepCap"))) === "0",
+      "ritim",
+      "kullanicinin gecerli 0 tavani ezildi",
+    );
+    check(
+      ((await text(page, "#sleep-summary")) ?? "").includes("23 saat"),
+      "ritim",
+      `gece ozeti tavani yansitmadi: "${await text(page, "#sleep-summary")}"`,
+    );
+    const zeroWindow = await page.evaluate(() => {
+      const d = new Date();
+      return d.getHours() === 0 || (d.getHours() === 1 && d.getMinutes() <= 30);
+    });
+    const sleepMark = (await invocations()).length;
+    // Tur Durum sayfasındaki düğmeden koşar; Ayarlar'a sonra dönülür.
+    await openTab("panel");
+    await page.locator("#now-btn").click();
+    await page.waitForTimeout(1400);
+    const sleepWrites = (await invocations())
+      .slice(sleepMark)
+      .filter(([c]) => c === "brightness_set")
+      .map(([, a]) => (a && typeof a.value === "number" ? a.value : null));
+    const sleepStates = (await invocations())
+      .slice(sleepMark)
+      .filter(([c, a]) => c === "plugin:event|emit" && a && a.event === "ss:state")
+      .map(([, a]) => a.payload);
+    if (!zeroWindow) {
+      check(sleepWrites.length > 0, "ritim", "gece tavani turu parlaklik yazmadi");
+      check(
+        sleepWrites.every((v) => typeof v === "number" && v > 0),
+        "ritim",
+        `00:00–01:30 disinda %0/sifir yazildi: ${JSON.stringify(sleepWrites)}`,
+      );
+      // ss:state hedefi motorun nihai hedefidir: 0 tavanı gece penceresi
+      // dışında 1'e çekilmeli (yapay taban değil, gerçek sonuç).
+      const lastTarget = sleepStates.length > 0 ? sleepStates.at(-1).target : null;
+      check(
+        lastTarget !== null && lastTarget > 0,
+        "ritim",
+        `gece tavani nihai hedefi 0/sifir: ${JSON.stringify(lastTarget)}`,
+      );
+    }
+    await openTab("settings");
+    await dismissToasts(page);
 
     const nextBreak = await text(page, "#break-next");
     check(nextBreak.startsWith("sonraki mola:"), "ritim", `sonraki mola gosterilmedi: "${nextBreak}"`);
@@ -957,13 +1101,17 @@ async function run() {
 
   // 7. Uygulama baglama: on plandaki exe profili devralir; Pro ile baglanir.
   await scenario("catppuccin-macchiato", "dark", async ({ page, openTab, openAdvanced, pfEdit, pfBack, shot }) => {
-    const logText = await text(page, "#log");
-    check(logText.includes("(code.exe)"), "bagim", "bagli profil log'a dusmedi");
-    const pill = await text(page, "#profile-pill");
-    check(pill.includes("\u2192") && pill.includes("code.exe"), "bagim", `rozet devri gostermedi: ${pill}`);
-    const why = await text(page, "#why-line");
-    check(why.includes("devraldı"), "bagim", `why-line bagli profili gostermedi: "${why}"`);
-    check(!logText.includes("hata:"), "bagim", `tick hatasi: ${logText.slice(0, 120)}`);
+    // v5.1/F4: uygulamaya bağlı profil devralması Pro kapısıdır. Ücretsizde
+    // ön plan code.exe olsa bile devralma olmaz; kayıtlı apps listesi korunur.
+    await page.locator("#now-btn").click();
+    await page.waitForTimeout(600);
+    const freeLog = await text(page, "#log");
+    check(!freeLog.includes("(code.exe)"), "bagim", "ucretsizde bagli profil devraldi");
+    check(!freeLog.includes("hata:"), "bagim", `ucretsiz tick hatasi: ${freeLog.slice(0, 120)}`);
+    const freePill = await text(page, "#profile-pill");
+    check(!freePill.includes("\u2192"), "bagim", `ucretsizde rozet devri gosterdi: ${freePill}`);
+    const freeWhy = await text(page, "#why-line");
+    check(!freeWhy.includes("devraldı"), "bagim", `ucretsizde why-line devir gosterdi: "${freeWhy}"`);
 
     // Uygulama baglama Pro kapisi: ucretsizde giris kapali.
     await openTab("profiles");
@@ -973,13 +1121,28 @@ async function run() {
     const appsInput = page.locator("#pf-apps-editor .tag-input");
     check(await appsInput.isDisabled(), "bagim", "ucretsizde uygulama girisi acik kaldi");
     check(await page.locator("#pf-apps-pro").isVisible(), "bagim", "Pro uyari metni gorunmedi");
+    // apps kaydı silinmez: İş profilinde tohum uygulama etiketleri görünür.
+    const freePills = await page.locator("#pf-apps-editor .tag-pill").count();
+    check(freePills > 0, "bagim", "ucretsizde kayitli uygulama etiketleri silindi");
 
-    // Pro etkinlestirilince acilir ve on plandaki uygulama baglanabilir.
+    // Pro etkinlestirilince devralma acilir.
     await openTab("settings");
     await openAdvanced();
     await page.locator("#lic-key").fill("SS-QA-TEST-KEY-1234567890");
     await page.locator("#lic-activate").click();
     await page.waitForTimeout(400);
+    // Ön plan code.exe → İş profili devralır (aynı turdaki exe kapıyı geçer).
+    await openTab("panel");
+    await page.locator("#now-btn").click();
+    await page.waitForTimeout(800);
+    const logText = await text(page, "#log");
+    check(logText.includes("(code.exe)"), "bagim", "bagli profil log'a dusmedi");
+    const pill = await text(page, "#profile-pill");
+    check(pill.includes("\u2192") && pill.includes("code.exe"), "bagim", `rozet devri gostermedi: ${pill}`);
+    const why = await text(page, "#why-line");
+    check(why.includes("devraldı"), "bagim", `why-line bagli profili gostermedi: "${why}"`);
+    check(!logText.includes("hata:"), "bagim", `tick hatasi: ${logText.slice(0, 120)}`);
+
     await openTab("profiles");
     check(!(await appsInput.isDisabled()), "bagim", "Pro'da uygulama girisi kapali kaldi");
     // v4.0: önceki adımda açık kalan editörü kapat — Film kartı listede.
@@ -1010,7 +1173,10 @@ async function run() {
     check(pillsBefore > 0, "bagim", "İş profilinde uygulama etiketi yok (tohum bozuldu)");
     await dismissToasts(page);
     await page.locator("#pf-apps-editor").scrollIntoViewIfNeeded();
-    await page.evaluate(() => { const x = document.querySelector("#pf-apps-editor .tag-pill .tag-x"); if (x instanceof HTMLElement) x.click(); });
+    // Gerçek kullanıcı yolu: etiketin "×" düğmesine locator ile tıkla.
+    const firstTagX = page.locator("#pf-apps-editor .tag-pill .tag-x").first();
+    await firstTagX.evaluate((n) => n.scrollIntoView({ block: "center" }));
+    await firstTagX.click();
     await page.waitForTimeout(200);
     const pillsAfterRemove = await page.locator("#pf-apps-editor .tag-pill").count();
     check(pillsAfterRemove === pillsBefore - 1, "bagim", `× kaldirmadi: ${pillsBefore} -> ${pillsAfterRemove}`);
@@ -1026,7 +1192,9 @@ async function run() {
     while ((await page.locator("#pf-apps-editor .tag-pill .tag-x").count()) > 0) {
       await dismissToasts(page);
     await page.locator("#pf-apps-editor").scrollIntoViewIfNeeded();
-    await page.evaluate(() => { const x = document.querySelector("#pf-apps-editor .tag-pill .tag-x"); if (x instanceof HTMLElement) x.click(); });
+    const tagX = page.locator("#pf-apps-editor .tag-pill .tag-x").first();
+    await tagX.evaluate((n) => n.scrollIntoView({ block: "center" }));
+    await tagX.click();
       await page.waitForTimeout(120);
       await dismissToasts(page);
     }
@@ -1058,7 +1226,7 @@ async function run() {
       `tohum uygulama listesi kaydedilmedi: ${JSON.stringify(storedApps)}`,
     );
     await dismissToasts(page);
-  }, "code.exe");
+  }, "code.exe", { viewport: { width: 1040, height: 740 } });
 
   // 8. Gecmis: ozet sayilari + SVG grafik + disk kayitlari.
   await scenario("catppuccin-macchiato", "dark", async ({ page, invocations, openTab, shot }) => {
@@ -1084,6 +1252,22 @@ async function run() {
     await page.waitForTimeout(300);
     const histText = await text(page, "#hist-panel");
     check(histText.includes("Henüz kayıt yok"), "gecmis", `temizleme sonrasi bos metin yok: "${histText.slice(0, 60)}"`);
+    // v5.1/F4: temizleme tek kullanımlık sunucu anahtarıyla geri alınır.
+    const undoBtn = page.locator("#toast-host .toast-act").filter({ hasText: "Geri al" }).last();
+    check((await undoBtn.count()) > 0, "gecmis", "temizleme sonrasi 'Geri al' dugmesi yok");
+    const clearCalls = (await invocations()).filter(([c]) => c === "log_clear_with_undo");
+    check(clearCalls.length === 1, "gecmis", `log_clear_with_undo cagrilmadi (${clearCalls.length})`);
+    await undoBtn.click();
+    await page.waitForTimeout(400);
+    const restoreCalls = (await invocations()).filter(([c]) => c === "log_restore_undo");
+    check(restoreCalls.length === 1, "gecmis", `log_restore_undo cagrilmadi (${restoreCalls.length})`);
+    check(
+      restoreCalls.length === 1 && typeof restoreCalls[0][1]?.token === "number",
+      "gecmis",
+      `geri alma anahtari tasinmadi: ${JSON.stringify(restoreCalls.map(([, a]) => a))}`,
+    );
+    const restoredText = await text(page, "#hist-panel");
+    check(!restoredText.includes("Henüz kayıt yok"), "gecmis", "geri alma kayitlari getirmedi");
     await checkOverflow(page, "gecmis");
     await shot("8-gecmis.png");
   });
@@ -1529,11 +1713,15 @@ async function run() {
     await page.waitForTimeout(400);
     const cardsAfterDelete = await page.locator("#profile-cards .profile-card").count();
     check(cardsAfterDelete === cardsBefore - 1, "toast", `silme calismadi (${cardsBefore} -> ${cardsAfterDelete})`);
-    const actBtn = host.locator(".toast-act").first();
+    // Eski toast'lar (ör. "Film profili uygulandı") hâlâ host'ta olabilir:
+    // silme toast'ını METNİYLE seç, `.first()` ile yanlış toast'a bakma.
+    const delToast = host.locator(".toast").filter({ hasText: "silindi" }).first();
+    check((await delToast.count()) === 1, "toast", "silme toast'i bulunamadi");
+    const actBtn = delToast.locator(".toast-act");
     check((await actBtn.count()) === 1, "toast", "silme sonrasi Geri al dugmesi cikmadi");
     check((await actBtn.textContent()) === "Geri al", "toast", "aksiyon dugmesi 'Geri al' degil");
-    const toastText = await host.locator(".toast").first().textContent();
-    check((toastText ?? "").includes("silindi"), "toast", `silme toast metni bozuk: "${toastText}"`);
+    const toastText = (await delToast.textContent()) ?? "";
+    check(toastText.includes("silindi"), "toast", `silme toast metni bozuk: "${toastText}"`);
     await actBtn.click();
     await page.waitForTimeout(500);
     const cardsAfterUndo = await page.locator("#profile-cards .profile-card").count();
@@ -1799,7 +1987,7 @@ async function run() {
       if (applied) break;
     }
     check(applied !== null, "bagim-tema", "bağlı profilin teması 75 sn içinde uygulanmadı (dwell'e takılıyor)");
-  }, "firefox.exe");
+  }, "firefox.exe", { licPro: true });
 
   // v5: 21d (Günün rengi / palet seçici) kaldırıldı — palet sistemi yok.
 
