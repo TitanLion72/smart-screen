@@ -613,6 +613,14 @@ function scheduleStateEmit(): void {
       licensed: S.licensePro,
       hdr: S.hdrOn,
       locked: S.locked,
+      // Dondurma nedeni flyout'ta yalnız `data-freeze` etiketi değil, gerçek
+      // metin olarak da görünür. "uygulama: <exe>" / "tam ekran (<exe>)" /
+      // "ekran kilitli" ayrımını değiştirmeden taşırız; sınıflandırma flyout'ta
+      // aynı `isGenuineMediaApp` kapısıyla yapılır (keyfi exe "oyun" sayılmaz).
+      freezeReason: S.freezeReason,
+      // Oyun/video parlaklığı açıksa flyout "dokunmuyor" gibi yanlış bir söz
+      // vermez; yalnız seçenek açıkken "%100'e ayarlanabilir" der.
+      gameBright: S.gameBright,
       dayOff: S.pauseKind === "day" && pauseActive(S.pauseUntil, Date.now()),
       // v3.4/C2: tepsi menüsündeki sarılaştırma işaretleri bu alanlardan
       // beslenir. Alan yoksa tepsi işarete dokunmaz — yalan söylemesin.

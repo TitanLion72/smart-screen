@@ -13,13 +13,16 @@
      day-off | lock | open-main | brightness-set
    - listen("ss:state") -> { brightness?, theme?, mode?, pausedUntil?,
      licensed?, hdr?, locked?, dayOff?, target? | targetPct?,
-     camFresh?, camAgeMs?, lastCamError? }
+     camFresh?, camAgeMs?, lastCamError?, freezeReason? }
      brightness null/geçersiz = bilinmeyen; gerçek 0 korunur ve parlaklık
      kontrolleri yalnız bilinen değerle açılır (bayat varsayımla yazılmaz).
      Açık brightness alanı, bekleyen açılış okumasından önceliklidir.
      pausedUntil epoch ms; saniye (≤1e12) ve ISO string çözülür.
      locked/dayOff/target yoksa o alanlar güncellenmez.
      camFresh=false ise ölçüm yaşı, ölçüm yokluğu veya kamera hatası yazılır.
+     freezeReason gerçek nedendir; flyout hem görünür metne hem
+     .fx[data-freeze] etiketine yazar (none|paused|locked|game|app|fullscreen).
+     "game" yalnız tanınmış oyun/medya exe'si için; keyfi exe "oyun" sayılmaz.
    Slider sürüklenirken (document.activeElement === slider) ss:state
    yalnız yüzde metnini yazar; slider konumunu ezmez.
    ════════════════════════════════════════════════════════════════════ */
@@ -27,6 +30,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { emit, listen } from "@tauri-apps/api/event";
+import { isGenuineMediaApp } from "./engine";
 
 type SsState = {
   brightness?: number | null;
@@ -42,7 +46,14 @@ type SsState = {
   camFresh?: boolean | null;
   camAgeMs?: number | null;
   lastCamError?: string | null;
+  /** Gerçek dondurma nedeni: "uygulama: <exe>", "tam ekran (<exe>)", "ekran kilitli". */
+  freezeReason?: string | null;
+  /** Oyun/video parlaklığı (boost) kullanıcı tarafından açık mı? */
+  gameBright?: boolean | null;
 };
+
+/** `.fx[data-freeze]` değerleri; "game" yalnız gerçek medya/oyun içindir. */
+type FreezeKind = "none" | "paused" | "locked" | "game" | "app" | "fullscreen";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -61,8 +72,12 @@ const lockBtn = el<HTMLButtonElement>("fx-lock");
 const hdrEl = el<HTMLElement>("fx-hdr");
 const versionEl = el<HTMLElement>("fx-version");
 const errorEl = el<HTMLElement>("fx-error");
+const freezeEl = el<HTMLElement>("freeze-note");
 const minusBtn = el<HTMLButtonElement>("fx-minus");
 const plusBtn = el<HTMLButtonElement>("fx-plus");
+const shellNode = document.querySelector<HTMLElement>(".fx");
+if (!shellNode) throw new Error("eksik .fx");
+const shell: HTMLElement = shellNode;
 
 let committed = 0; // son BAŞARILI brightness_set değeri (geri dönüş tabanı)
 let brightKnown = false; // gerçek okuma geldi mi? bilinmeyen 0 sayılmaz
@@ -71,6 +86,10 @@ let targetPct: number | null = null; // ss:state hedefi; yoksa null
 let freshSuffix = ""; // kısa tazelik notu ("ölçüm 6 dk önce")
 let freshTitle = "";
 let pausedUntil = 0; // epoch ms; 0 = duraklatma yok
+let dayOffNow = false; // "Bugün" duraklatması (gece yarısına kadar)
+let lockedNow = false;
+let freezeReason: string | null = null;
+let gameBright = false; // oyun/video %100 boost seçeneği açık mı?
 let lastErr = "";
 let errTimer = 0;
 
@@ -81,6 +100,103 @@ const clamp = (v: number, lo: number, hi: number): number =>
   Math.max(lo, Math.min(hi, v));
 
 const pctText = (v: number): string => `%${Math.round(v)}`;
+
+function upperFirst(s: string): string {
+  return s ? s.charAt(0).toLocaleUpperCase("tr-TR") + s.slice(1) : s;
+}
+
+/** `"uygulama: <exe>"` → `<exe>`; başka nedenlerde null. */
+function reasonExe(reason: string): string | null {
+  const p = "uygulama: ";
+  return reason.toLowerCase().startsWith(p)
+    ? reason.slice(p.length).trim() || null
+    : null;
+}
+
+/** `"tam ekran (<exe>)"` → `<exe>`; exe yoksa null. */
+function fullscreenExe(reason: string): string | null {
+  const m = /^tam ekran\s*\(([^)]+)\)/i.exec(reason.trim());
+  return m?.[1]?.trim() || null;
+}
+
+/** Dondurma nedenindeki exe (uygulama ya da tam ekran biçimi). */
+function freezeExe(reason: string): string | null {
+  return reasonExe(reason) ?? fullscreenExe(reason);
+}
+
+/**
+ * Oyun/video boost'u bu dondurma sırasında gerçekten yazabilir mi?
+ * Yalnız kullanıcı açtıysa ve öndeki exe tanınmış medya/oyunsa. Bu durumda
+ * "%100'e ayarlanabilir" deriz; "dokunmuyor" gibi yanlış bir söz vermeyiz.
+ */
+function boostMayWrite(kind: FreezeKind): boolean {
+  if (!gameBright || (kind !== "game" && kind !== "fullscreen")) return false;
+  const exe = freezeExe(freezeReason ?? "");
+  return exe !== null && isGenuineMediaApp(exe);
+}
+
+/**
+ * Gerçek turdaki kapı sırası: duraklatma → kullanıcı kilidi → dondurma
+ * (OS kilidi / korunan uygulama / tam ekran). `freezeReason` metni tek başına
+ * "game" demek için yetmez: keyfi bir engelli exe (PDF okuyucu, zen.exe) oyun
+ * değildir. `game` yalnız `isGenuineMediaApp` doğrularsa kullanılır.
+ */
+function classifyFreeze(): FreezeKind {
+  if (pausedUntil > Date.now()) return "paused";
+  if (lockedNow) return "locked";
+  const reason = (freezeReason ?? "").trim();
+  if (!reason) return "none";
+  const lower = reason.toLowerCase();
+  if (lower.startsWith("ekran kilitli")) return "locked";
+  if (lower.startsWith("tam ekran")) return "fullscreen";
+  const exe = reasonExe(reason);
+  if (exe) return isGenuineMediaApp(exe) ? "game" : "app";
+  return "app";
+}
+
+/** Dondurma nedenini kısa, dürüst Türkçe metne çevirir; yoksa boş. */
+function freezeText(kind: FreezeKind): string {
+  if (kind === "paused") {
+    if (dayOffNow) return "Bugün kapatıldı — gece yarısına kadar ayar yapılmıyor.";
+    const mins = Math.max(1, Math.ceil((pausedUntil - Date.now()) / 60_000));
+    return `Duraklatıldı — ${mins} dk kaldı; otomatik ayar beklemede.`;
+  }
+  if (kind === "locked") {
+    return /^ekran kilitli/i.test((freezeReason ?? "").trim())
+      ? "Ekran kilitli — ayar yapılmıyor."
+      : "Kilitli — ayar yapılmıyor.";
+  }
+  if (kind === "game") {
+    const exe = reasonExe(freezeReason ?? "") ?? "Oyun/video";
+    return boostMayWrite(kind)
+      ? `${exe} önde — oyun/video; parlaklık %100'e ayarlanabilir.`
+      : `${exe} önde — oyun/video sırasında dokunmuyor.`;
+  }
+  if (kind === "app") {
+    const exe = reasonExe(freezeReason ?? "");
+    return exe
+      ? `${exe} önde — ayar yapılmıyor.`
+      : "Korunan uygulama önde — ayar yapılmıyor.";
+  }
+  if (kind === "fullscreen") {
+    const reason = (freezeReason ?? "").trim() || "tam ekran";
+    return boostMayWrite(kind)
+      ? `${upperFirst(reason)} — oyun/video; parlaklık %100'e ayarlanabilir.`
+      : `${upperFirst(reason)} — ayar yapılmıyor.`;
+  }
+  return "";
+}
+
+/** Etiket + görünür metin aynı sınıflandırmadan yazılır; ikisi ayrışmaz. */
+function updateFreeze(): void {
+  const kind = classifyFreeze();
+  shell.dataset.freeze = kind;
+  const msg = freezeText(kind);
+  freezeEl.textContent = msg;
+  freezeEl.hidden = msg === "";
+  if (msg) freezeEl.title = msg;
+  else freezeEl.removeAttribute("title");
+}
 
 function setBrightText(v: number | null): void {
   brightEl.textContent = v === null ? UNKNOWN_BRIGHTNESS : pctText(v);
@@ -219,9 +335,23 @@ function applyState(s: SsState): void {
     pausedUntil = toEpochMs(s.pausedUntil);
     updatePauseButton();
   }
-  if (typeof s.locked === "boolean") setToggle(lockBtn, s.locked);
-  if (typeof s.dayOff === "boolean") setToggle(dayOffBtn, s.dayOff);
+  if (typeof s.locked === "boolean") {
+    lockedNow = s.locked;
+    setToggle(lockBtn, s.locked);
+  }
+  if (typeof s.dayOff === "boolean") {
+    dayOffNow = s.dayOff;
+    setToggle(dayOffBtn, s.dayOff);
+  }
+  if (typeof s.gameBright === "boolean") gameBright = s.gameBright;
   if (typeof s.hdr === "boolean") hdrEl.hidden = !s.hdr;
+  // Alan yoksa eski neden korunur; açıkça null gelirse dondurma bitti demektir.
+  if (s.freezeReason !== undefined) {
+    freezeReason =
+      typeof s.freezeReason === "string" && s.freezeReason.trim()
+        ? s.freezeReason.trim()
+        : null;
+  }
 
   if (s.target !== undefined || s.targetPct !== undefined) {
     targetPct = isFinitePct(s.target)
@@ -250,6 +380,7 @@ function applyState(s: SsState): void {
     }
   }
   renderBrightSub();
+  updateFreeze();
 
   if (typeof s.licensed === "boolean") {
     document.documentElement.dataset.licensed = s.licensed ? "1" : "0";
@@ -335,5 +466,10 @@ void listen<SsState>("ss:state", (ev) => applyState(ev.payload)).catch((err) =>
 
 setBrightAvailable(false); // ilk gerçek okuma gelene kadar yazma kapalı
 updatePauseButton();
+updateFreeze(); // ilk ss:state gelene kadar dürüst "none"
 void boot();
-window.setInterval(updatePauseButton, 30_000); // kalan dakika etiketi tazelenir
+window.setInterval(() => {
+  // Kalan dakika + duraklatma süresi dolunca etiketin "none"a dönmesi.
+  updatePauseButton();
+  updateFreeze();
+}, 30_000);

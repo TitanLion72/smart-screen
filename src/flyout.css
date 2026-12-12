@@ -460,6 +460,52 @@ input[type="range"]::-moz-range-thumb {
   overflow: visible;
 }
 
+/* ── Koşullu dondurma nedeni: kısa uyarı satırı, uzun metinde sarar. ── */
+
+.freeze-note {
+  flex: none;
+  padding: 4px 9px;
+  border: 1px solid var(--warning-soft);
+  border-radius: var(--r-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  /* 340×420'de satır büyüyüp alt satırları kırpmasın: en çok iki satır,
+     taşan kısım "…" ile biter; tam metin `title`da durur. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+
+/* Dar kip: HDR/hata uyarısı da görünürken dikey yer kalmıyor. Boşluklar
+   kısalır, neden tek satıra iner (tam metin title'da kalır) — alt satırlar
+   kırpılmaz, pencere kaymaz. */
+.fx:has(.fx-hdr:not([hidden])) .freeze-note {
+  -webkit-line-clamp: 1;
+  max-height: 24px;
+}
+
+.fx:has(.fx-hdr:not([hidden]), .fx-error:not([hidden])) {
+  gap: 6px;
+  padding: 12px 16px;
+}
+
+/* Dondurma + HDR/hata birlikteyken hedef/tazelik satırı zaten anlamsız
+   (otomatik ayar durdu); uyarıların sığması için o iki satır gizlenir.
+   Yüzde ve elle slider kalır. */
+.fx:has(.freeze-note:not([hidden])):has(.fx-hdr:not([hidden]), .fx-error:not([hidden]))
+  .fx-bright-label,
+.fx:has(.freeze-note:not([hidden])):has(.fx-hdr:not([hidden]), .fx-error:not([hidden]))
+  .fx-bright-sub {
+  display: none;
+}
+
 /* ── Alt satır + gerçek sürüm; HDR koşullu satırı sıkıştırmaz. ── */
 
 .fx-foot {
@@ -544,6 +590,7 @@ input[type="range"]::-moz-range-thumb {
   }
 
   .fx-bright-card,
+  .freeze-note,
   .fx-error,
   .fx-hdr {
     background: Canvas;
@@ -580,6 +627,7 @@ input[type="range"]::-moz-range-thumb {
     forced-color-adjust: none;
   }
 
+  .freeze-note,
   .fx-error,
   .fx-hdr {
     color: CanvasText;

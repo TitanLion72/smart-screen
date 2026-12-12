@@ -12,8 +12,9 @@
      4. Kamera yaşı dürüst: "ölçüm N dk önce" / "kamera okunamadı".
      5. Slider/± gerçek yazma yapar; hata görünür (#fx-error).
      6. Escape flyout_hide çağırır.
-     7. Freeze nedeni `data-freeze` ile dışa vurulur (U1 sözleşmesi:
-        locked|paused|game|none). Bu alan yoksa ürün kusuru olarak FAIL.
+     7. Freeze nedeni hem görünür metinde hem `.fx[data-freeze]` etiketinde:
+        none|paused|locked|game|app|fullscreen. "game" yalnız tanınmış
+        oyun/medya exe'si; keyfi exe/PDF "app", tam ekran "fullscreen" olur.
 
    Kullanım: node audit-flyout.mjs   (önce `npm run build`)
    Kare:     qa/audit/fx-flyout.png
@@ -289,6 +290,29 @@ const emit = async (payload) => {
   if (await page.locator("#fx-error").isHidden()) {
     problems.push("yazma hatası #fx-error'da görünmedi");
   }
+  // HDR + hata + gerçek dondurma aynı 340×420 karede: üçü de görünür,
+  // hiçbiri kırpılmaz, pencere kaymaz.
+  await emit({ hdr: true, freezeReason: "uygulama: cs2.exe", gameBright: false });
+  const triple = await page.evaluate(() => {
+    const fx = document.querySelector(".fx");
+    return {
+      overX: Math.round(fx.scrollWidth - fx.clientWidth),
+      overY: Math.round(fx.scrollHeight - fx.clientHeight),
+      hdr: !document.getElementById("fx-hdr").hidden,
+      err: !document.getElementById("fx-error").hidden,
+      note: !document.getElementById("freeze-note").hidden,
+      bright: !document.getElementById("fx-bright").hidden,
+    };
+  });
+  if (triple.overX > 0 || triple.overY > 0) {
+    problems.push(`HDR+hata+freeze taşma +${triple.overX}x/+${triple.overY}y`);
+  }
+  if (!triple.hdr || !triple.err || !triple.note) {
+    problems.push("HDR+hata+freeze: uyarılardan biri görünmüyor");
+  }
+  if (!triple.bright) problems.push("HDR+hata+freeze: parlaklık değeri kayboldu");
+  await page.screenshot({ path: join(out, "fx-hdr-error.png") });
+  await emit({ hdr: false, freezeReason: null });
   await page.evaluate(() => {
     window.__failWrite = false;
   });
@@ -300,31 +324,180 @@ const emit = async (payload) => {
   if (hidesAfter <= hidesBefore) problems.push("Escape flyout_hide çağırmadı");
 }
 
-// ── 5. Freeze sözleşmesi (U1: data-freeze) ─────────────────────────
-// `ss:state` freeze nedenini taşır; flyout kökü `data-freeze` ile dışa
-// vurur (locked|paused|game|none). Alan yoksa ürün sözleşmesi eksiktir:
-// bu bir görünüm kusuru değil, gerçek eksik özelliktir — gizlenmez.
+// ── 5. Freeze sözleşmesi: görünür gerçek neden + dürüst data-freeze ─
+// `ss:state` gerçek freezeReason taşır. Flyout hem görünür metne hem
+// `.fx[data-freeze]` etiketine yazar. Sınıflandırma uydurma değildir:
+// "game" yalnız tanınmış oyun/medya exe'si; keyfi engelli exe/PDF "app",
+// tam ekran "fullscreen", OS kilidi/kullanıcı kilidi "locked".
 {
   const attr = async () => page.locator(".fx").getAttribute("data-freeze");
-  await emit({ freezeReason: "uygulama: zen.exe" });
-  const game = await attr();
-  if (game !== "game") {
-    problems.push(
-      `freeze: .fx[data-freeze]="${game}" (beklenen "game"); ` +
-        `ss:state payload'ı freezeReason taşımalı ve flyout bunu data-freeze'a yazmalı`,
-    );
-  }
-  await emit({ freezeReason: null, locked: true });
-  if ((await attr()) !== "locked") {
-    problems.push(`freeze: kilitli durumda data-freeze="${await attr()}" (beklenen "locked")`);
-  }
-  await emit({ locked: false, pausedUntil: Date.now() + 60_000 });
-  if ((await attr()) !== "paused") {
-    problems.push(`freeze: duraklatılmış data-freeze="${await attr()}" (beklenen "paused")`);
-  }
-  await emit({ pausedUntil: 0 });
+  const why = async () => text("#freeze-note");
+  const whyHidden = async () => page.locator("#freeze-note").isHidden();
+  const check = async (label, payload, kind, parts, absent = []) => {
+    await emit(payload);
+    const a = await attr();
+    if (a !== kind) {
+      problems.push(`freeze ${label}: data-freeze="${a}" (beklenen "${kind}")`);
+    }
+    if (await whyHidden()) {
+      problems.push(`freeze ${label}: görünür neden yok (yalnız data attr yetmez)`);
+      return;
+    }
+    const t = await why();
+    for (const p of parts) {
+      if (!t.includes(p)) problems.push(`freeze ${label}: metin "${t}" içinde "${p}" yok`);
+    }
+    for (const p of absent) {
+      if (t.includes(p)) problems.push(`freeze ${label}: metin "${t}" yanlış "${p}" diyor`);
+    }
+  };
+
+  // Önceki bölümden kalan "Bugün" işaretini temizle; freeze metni buna bağlı.
+  await emit({ dayOff: false });
+
+  // Gerçek oyun/medya → game; keyfi zen.exe ve PDF okuyucu → app (oyun değil).
+  await check(
+    "oyun",
+    { freezeReason: "uygulama: cs2.exe", locked: false, pausedUntil: 0, gameBright: false },
+    "game",
+    ["cs2.exe", "oyun/video"],
+  );
+  // Boost açıkken "dokunmuyor" demek yalan olur: %100 yazılabilir.
+  await check(
+    "oyun boost açık",
+    { freezeReason: "uygulama: cs2.exe", gameBright: true },
+    "game",
+    ["cs2.exe", "%100", "ayarlanabilir"],
+    ["dokunmuyor"],
+  );
+
+  await check(
+    "oyun boost kapalı",
+    { freezeReason: "uygulama: cs2.exe", gameBright: false },
+    "game",
+    ["dokunmuyor"],
+    ["%100"],
+  );
+  await check(
+    "keyfi exe",
+    { freezeReason: "uygulama: zen.exe" },
+    "app",
+    ["zen.exe", "ayar yapılmıyor"],
+    ["oyun/video"],
+  );
+  await check(
+    "PDF",
+    { freezeReason: "uygulama: sumatrapdf.exe" },
+    "app",
+    ["sumatrapdf.exe"],
+    ["oyun/video"],
+  );
+  await check(
+    "tam ekran",
+    { freezeReason: "tam ekran (chrome.exe)" },
+    "fullscreen",
+    ["Tam ekran (chrome.exe)"],
+  );
+  await check("OS kilidi", { freezeReason: "ekran kilitli" }, "locked", ["Ekran kilitli"]);
+  await check(
+    "kullanıcı kilidi",
+    { freezeReason: null, locked: true, pausedUntil: 0 },
+    "locked",
+    ["Kilitli"],
+  );
+
+  // Öncelik: kilit, dondurmadan önce; duraklatma gerçek turdaki ilk kapı.
+  await check(
+    "kilit > dondurma",
+    { freezeReason: "uygulama: zen.exe", locked: true },
+    "locked",
+    ["Kilitli"],
+    ["zen.exe"],
+  );
+  await check(
+    "duraklatma > kilit",
+    {
+      freezeReason: "uygulama: cs2.exe",
+      locked: true,
+      pausedUntil: Date.now() + 15 * 60_000,
+      dayOff: false,
+    },
+    "paused",
+    ["Duraklatıldı"],
+    ["cs2.exe"],
+  );
+  // "Bugün" ayrı bir duraklatma türüdür: kalan dakika değil gece yarısı denir.
+  await check(
+    "bugün kapatma",
+    {
+      freezeReason: null,
+      locked: false,
+      pausedUntil: Date.now() + 6 * 60 * 60_000,
+      dayOff: true,
+      gameBright: false,
+    },
+    "paused",
+    ["Bugün", "gece yarısına kadar"],
+    ["Duraklatıldı"],
+  );
+  await emit({ dayOff: false });
+
+  // Güncelleme ve temizleme: neden değişince metin de etiket de değişir.
+  await check(
+    "güncelleme",
+    { freezeReason: "uygulama: vlc.exe", locked: false, pausedUntil: 0 },
+    "game",
+    ["vlc.exe"],
+    ["zen.exe"],
+  );
+  await emit({ freezeReason: null, locked: false, pausedUntil: 0 });
   if ((await attr()) !== "none") {
-    problems.push(`freeze: boşta data-freeze="${await attr()}" (beklenen "none")`);
+    problems.push(`freeze temizleme: data-freeze="${await attr()}" (beklenen "none")`);
+  }
+  if (!(await whyHidden())) problems.push("freeze temizleme: görünür neden gizlenmedi");
+
+  // Uzun neden + HDR aynı 340×420 karede: kutu iki satırda kalır, hiçbir
+  // satır kırpılmaz; tam metin title'da erişilebilir kalır.
+  const longReason = `tam ekran (${"cok-uzun-uygulama-adi-".repeat(8)}.exe)`;
+  await emit({ hdr: true, freezeReason: longReason });
+  const long = await page.evaluate(() => {
+    const fx = document.querySelector(".fx");
+    const row = document.getElementById("freeze-note");
+    const fxBox = fx.getBoundingClientRect();
+    const rowBox = row ? row.getBoundingClientRect() : null;
+    return {
+      overX: Math.round(fx.scrollWidth - fx.clientWidth),
+      overY: Math.round(fx.scrollHeight - fx.clientHeight),
+      docOverX: Math.round(document.documentElement.scrollWidth - window.innerWidth),
+      docOverY: Math.round(document.documentElement.scrollHeight - window.innerHeight),
+      bottom: Math.round(fxBox.bottom),
+      rowOverX: row ? Math.round(row.scrollWidth - row.clientWidth) : -1,
+      rowInside: rowBox ? rowBox.bottom <= fxBox.bottom + 0.5 : false,
+      rowHeight: rowBox ? Math.round(rowBox.height) : -1,
+      title: row ? (row.getAttribute("title") ?? "") : "",
+      shown: row ? !row.hidden : false,
+    };
+  });
+  if (!long.shown) problems.push("freeze uzun neden: satır görünmedi");
+  if (long.overX > 0) problems.push(`freeze uzun neden: .fx yatay taşma +${long.overX}px`);
+  if (long.overY > 0) problems.push(`freeze uzun neden: .fx dikey taşma +${long.overY}px`);
+  if (long.docOverX > 0) problems.push(`freeze uzun neden: belge yatay taşma +${long.docOverX}px`);
+  if (long.docOverY > 0) problems.push(`freeze uzun neden: belge dikey taşma +${long.docOverY}px`);
+  if (long.bottom > 421) problems.push(`freeze uzun neden: .fx alt kenarı ${long.bottom}px`);
+  if (long.rowOverX > 0) problems.push(`freeze uzun neden: satır yatay taşma +${long.rowOverX}px`);
+  if (!long.rowInside) problems.push("freeze uzun neden: satır .fx kutusunun dışına taşıyor");
+  if (long.rowHeight > 48) problems.push(`freeze uzun neden: satır ${long.rowHeight}px (iki satırı aşıyor)`);
+  const longExe = longReason.match(/\((.+)\)/)?.[1] ?? "";
+  if (!long.title.includes(longExe)) {
+    problems.push("freeze uzun neden: tam metin title'da yok (kırpılan kısım okunamaz)");
+  }
+  if (await page.locator("#fx-hdr").isHidden()) {
+    problems.push("freeze uzun neden: HDR satırı kayboldu");
+  }
+  await page.screenshot({ path: join(out, "fx-freeze.png") });
+  await emit({ hdr: false, freezeReason: null });
+  if (!(await page.locator("#fx-hdr").isHidden())) {
+    problems.push("freeze temizleme: HDR satırı gizlenmedi");
   }
 }
 
@@ -337,4 +510,4 @@ if (problems.length) {
   console.log(`SONUC: FAIL (${problems.length})`);
   process.exit(1);
 }
-console.log("SONUC: PASS — flyout sözleşmesi (16 fx id, sıfır taşma, gerçek yazma, freeze)");
+console.log("SONUC: PASS — flyout sözleşmesi (16 fx id, sıfır taşma, gerçek yazma, dürüst freeze nedeni)");
