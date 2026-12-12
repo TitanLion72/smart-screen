@@ -80,7 +80,7 @@
 
   ═══════════════ SİLİNDİ — panels.ts'ten temizlenecek ═══════════════
   #hero-target      | span  | HERO hedef yüzdesi      | bilgi #hero-sub'a girdi
-  #next-change      | span  | "sonraki değişim" satırı| bilgi #hero-sub'a girdi
+  #next-change      | span  | "sonraki değişim" satırı| kaldırıldı
   #profile-switch   | div   | Bugün'deki hızlı çipler | Profiller'de #profile-cards var
   #lic-mini         | div   | Geçmiş lisans kopyası   | Ayarlar > Gelişmiş'te #lic-box var
   #lic-mini-status  | span  | lisans özeti            | #lic-status yeter
@@ -143,10 +143,10 @@
   #update-later    | button.btn-toggle | "Daha sonra"                    | click → bandı gizle + 24 sn ertele
 
   #hero-status     | div.hero   | HERO durum kartı                       | aria-live="polite"; çocuklar aşağıda
-  #st-bright       | span       | HERO dev yüzde, 48px tabular-nums ("%42") | text + title (mevcut/hedef)
+  #st-bright       | span       | uygulanan parlaklık ("%42"; bilinmiyorsa "—") | text + title
   #dot-bright      | span.dot   | HERO durum noktası                     | className "dot " + cls
-  #mode-pill       | span.badge | çalışma biçimi rozeti (Akıllı/Zaman/Işık/Sabit) | text (MODE_LABEL)
-  #hero-sub        | div        | YENİ: TEK satır özet — "Ulaşılmak istenen %30 · 06:00'da değişecek" | text (JS hedef + nextWarmthChange birleştirir)
+  #mode-pill       | span.hero-badge | durum şeridinde çalışma biçimi rozeti (Akıllı/Zaman/Işık/Sabit) | text (MODE_LABEL)
+  #hero-sub        | span       | hedef parlaklık ve varsa pil/okuma kısıtları | text
   #why-line        | span       | neden satırı ("ölçüme göre akıyor" / "kilitli — dokunmuyoruz") | text
   #sub-bright      | div        | GERİYE UYUM: hedef satırı — hidden gelir, JS açmaz | text (panels.ts temizlenince kaldırılır)
   #hero-curve      | svg        | gizli uyumluluk eğrisi (viewBox 0 0 264 84, aria-hidden) | dekoratif; JS yazar, görsel olarak kullanılmaz:
@@ -461,7 +461,7 @@
              okunmaz oluyordu. ═══════════ -->
         <div class="durum-top">
           <div class="durum-kadran">
-            <div class="hero" id="hero-status" aria-live="polite">
+            <div class="hero" id="hero-status" data-bright-known="false" aria-live="polite">
               <div class="hero-glow" aria-hidden="true"></div>
 
           <svg class="dial" viewBox="0 0 340 340" aria-hidden="true">
@@ -478,15 +478,15 @@
           <div class="hero-glass">
             <div class="hero-shine" aria-hidden="true"></div>
             <div class="hero-readout">
-              <span id="st-bright" class="hero-num">-</span>
-              <span class="hero-target"><span class="hero-target-d" aria-hidden="true"></span><span id="hero-sub">Hedef -</span></span>
+              <span id="st-bright" class="hero-num">—</span>
+              <span class="hero-target"><span class="hero-target-d" aria-hidden="true"></span><span id="hero-sub">Hedef —</span></span>
             </div>
-            <span class="hero-badge" id="mode-pill">-</span>
           </div>
         </div>
 
-            <!-- kadranın altındaki tek satır: ne olduğu + ne zaman ölçüldü -->
+            <!-- kadranın altında: kip, durum ve ölçüm bilgisi -->
             <div class="hero-strip">
+              <span class="hero-badge" id="mode-pill">-</span>
               <span class="hero-why">
                 <span class="dot accent" id="dot-bright" aria-hidden="true"></span>
                 <span id="why-line">-</span>

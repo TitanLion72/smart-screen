@@ -60,7 +60,6 @@ import {
   fixRisk,
   loadAudit,
   loadHistory,
-  nextWarmthChange,
   openLogFile,
   pauseRemainingText,
   pickTheme,
@@ -1417,7 +1416,7 @@ function initDial(): void {
  * Uygulanan parlaklık (nane yay) + hedef (içi boş elmas) + şu an işaretçisi.
  * Hedef bilinmiyorsa elmas gizlenir — uydurma değer yazılmaz.
  */
-function paintDial(applied: number, target: number | null): void {
+function paintDial(applied: number | null, target: number | null): void {
   const arc = document.getElementById("dial-arc");
   const arcTarget = document.getElementById("dial-arc-target");
   const dot = document.getElementById("dial-dot");
@@ -1425,14 +1424,15 @@ function paintDial(applied: number, target: number | null): void {
   const dia = document.getElementById("dial-target") as SVGRectElement | null;
   if (!arc || !dot) return;
 
-  const nowFrac = Math.min(1, Math.max(0, applied / 100));
-  arc.setAttribute("d", dialArcPath(nowFrac, DIAL_ARC_R));
-
-  const [nx, ny] = dialPoint(DIAL_START + DIAL_SWEEP * nowFrac, DIAL_ARC_R);
-  for (const n of [dot, halo]) {
-    if (!n) continue;
-    n.setAttribute("cx", nx.toFixed(1));
-    n.setAttribute("cy", ny.toFixed(1));
+  if (applied !== null) {
+    const nowFrac = Math.min(1, Math.max(0, applied / 100));
+    arc.setAttribute("d", dialArcPath(nowFrac, DIAL_ARC_R));
+    const [nx, ny] = dialPoint(DIAL_START + DIAL_SWEEP * nowFrac, DIAL_ARC_R);
+    for (const n of [dot, halo]) {
+      if (!n) continue;
+      n.setAttribute("cx", nx.toFixed(1));
+      n.setAttribute("cy", ny.toFixed(1));
+    }
   }
 
   if (target !== null && Number.isFinite(target)) {
@@ -1452,16 +1452,16 @@ function paintDial(applied: number, target: number | null): void {
 }
 
 function renderHero(): void {
-  const bright = S.lastAppliedBright;
+  const bright = S.brightKnown ? S.lastAppliedBright : null;
   const target = S.targetPct;
-  const brightText = `%${bright}`;
+  const brightText = bright === null ? "—" : `%${bright}`;
+  el("hero-status").dataset.brightKnown = String(bright !== null);
 
   // Rakam kayması: yalnız değer GERÇEKTEN değiştiyse eski değerden yeniye
   // kayar. İlk render'da animasyon yok (prevBrightShown null).
   const numbered = el("st-bright");
   if (numbered.textContent !== brightText) {
-    // İlk karar gelmeden (targetPct null) animasyon yok: 0→28 geçişi gerçek
-    // bir değişim değil, açılış artığı.
+    // İlk okuma/karar ve bilinmeyen değerden geçiş animasyon başlatmaz.
     const animate = heroSettled;
     const dir = deltaDirection(prevBrightShown, bright);
     const pulse = shouldPulse(prevBrightShown, bright);
@@ -1476,8 +1476,10 @@ function renderHero(): void {
     if (animate && pulse && animationsOn()) pulseHero();
     prevBrightShown = bright;
   }
-  if (S.targetPct !== null) heroSettled = true;
-  numbered.title = `Şu an ${brightText} · ulaşılmak istenen ${target !== null ? `%${target}` : "-"}`;
+  if (bright !== null && target !== null) heroSettled = true;
+  numbered.title = bright === null
+    ? "Uygulanan parlaklık bilinmiyor."
+    : `Şu an ${brightText} · ulaşılmak istenen ${target !== null ? `%${target}` : "—"}`;
 
   paintDial(bright, target);
   el("hero-sub").textContent = heroSubText(target);
@@ -1562,21 +1564,23 @@ function renderExplain(): void {
     S.pauseUntil !== null ? Math.ceil((S.pauseUntil - Date.now()) / 60_000) : null;
   const cam = S.camFresh ? S.lastCam : null;
 
-  line.textContent = explainNow({
-    locked: S.locked,
-    paused: pausedNow(),
-    pausedInMin,
-    freezeReason: S.freezeReason,
-    bound: S.boundName,
-    hdrOn: S.hdrOn,
-    warmMode: S.warmMode,
-    level: cam ? cam.level : null,
-    tone: cam ? cam.tone : null,
-    hour: now.getHours(),
-    minute: now.getMinutes(),
-    target: S.targetPct,
-    applied: S.lastAppliedBright,
-  });
+  line.textContent = S.brightKnown
+    ? explainNow({
+        locked: S.locked,
+        paused: pausedNow(),
+        pausedInMin,
+        freezeReason: S.freezeReason,
+        bound: S.boundName,
+        hdrOn: S.hdrOn,
+        warmMode: S.warmMode,
+        level: cam ? cam.level : null,
+        tone: cam ? cam.tone : null,
+        hour: now.getHours(),
+        minute: now.getMinutes(),
+        target: S.targetPct,
+        applied: S.lastAppliedBright,
+      })
+    : "Uygulanan parlaklık bilinmiyor.";
 
   const fresh = document.getElementById("fresh-line");
   const dot = document.getElementById("dot-fresh");
@@ -1710,13 +1714,9 @@ function animationsOn(): boolean {
   return S.animations && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Hero alt satırı: hedef + sonraki değişim + kısıtlar. */
+/** Kadranın alt etiketi: hedef parlaklık ve etkin kısıtlar. */
 function heroSubText(target: number | null): string {
-  const parts: string[] = [`Hedef ${target !== null ? `%${target}` : "-"}`];
-  if (S.warmMode === "auto") {
-    const at = nextWarmthChange();
-    if (at) parts.push(`${hhmm(at)}'da değişecek`);
-  }
+  const parts: string[] = [`Hedef ${target === null ? "—" : `%${target}`}`];
   if (S.lowPower) parts.push("pil modu");
   if (S.readingMode) parts.push("okuma profili");
   return parts.join(" · ");
