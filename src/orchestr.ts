@@ -613,6 +613,14 @@ function scheduleStateEmit(): void {
       licensed: S.licensePro,
       hdr: S.hdrOn,
       locked: S.locked,
+      // Dondurma nedeni flyout'ta yalnız `data-freeze` etiketi değil, gerçek
+      // metin olarak da görünür. "uygulama: <exe>" / "tam ekran (<exe>)" /
+      // "ekran kilitli" ayrımını değiştirmeden taşırız; sınıflandırma flyout'ta
+      // aynı `isGenuineMediaApp` kapısıyla yapılır (keyfi exe "oyun" sayılmaz).
+      freezeReason: S.freezeReason,
+      // Oyun/video parlaklığı açıksa flyout "dokunmuyor" gibi yanlış bir söz
+      // vermez; yalnız seçenek açıkken "%100'e ayarlanabilir" der.
+      gameBright: S.gameBright,
       dayOff: S.pauseKind === "day" && pauseActive(S.pauseUntil, Date.now()),
       // v3.4/C2: tepsi menüsündeki sarılaştırma işaretleri bu alanlardan
       // beslenir. Alan yoksa tepsi işarete dokunmaz — yalan söylemesin.
@@ -1248,18 +1256,10 @@ export async function pickTheme(
 }
 
 export async function undo(): Promise<void> {
-  // v5.1/F4: bekleyen log temizlemesi profil geri almasından önce gelir.
-  const logUndo = S.logUndo;
-  if (logUndo) {
-    const result = await restoreLogs(logUndo.token);
-    if (result === "retry") {
-      // Anahtar korunur; kullanıcı aynı işlemi yeniden deneyebilsin.
-      toast.action("Kayıtlar geri getirilemedi", {
-        action: { label: "Yeniden dene", onAct: () => void undo() },
-      });
-    }
-    return;
-  }
+  // Log temizlemesinin geri alma anahtarı tema/sahne geçmişini GÖLGELemez.
+  // Log geri alması kendi toast'ındaki tek kullanımlık token ile yürür
+  // (`clearLogs` → `toast.action` → `restoreLogs(token)`; `main.ts` bağlar).
+  // Böylece genel "Geri al" her zaman en son tema değişikliğini geri alır.
   const prev = S.undoStack.pop();
   render();
   if (!prev) {
@@ -1687,13 +1687,25 @@ async function readBattery(): Promise<{ pct: number; charging: boolean } | null>
 
 // ---------- refresh + tick ----------
 
-export async function refresh(current?: number | null): Promise<void> {
+export async function refresh(
+  current?: number | null,
+  snapshotRev?: number,
+): Promise<void> {
   try {
+    // Revizyon: okuma uçuşurken kullanıcı yazdıysa bu sonuç bayattır.
+    // - Okuma yoksa: `brightness_get` bitmeden `writeRev` değişirse uygulama.
+    // - Tur öncesi anlık görüntü verildiyse (`snapshotRev`): yalnız o rev hâlâ
+    //   güncelse uygula. Aksi halde daha yeni onaylanmış dış değer kazanır.
+    const revBefore = writeRev;
     // null: tur okudu ama değer alamadı; eldeki varsayılanı ölçüm sayma.
     const bright = credibleBrightness(
       current === undefined ? await invoke<number | null>("brightness_get") : current,
     );
-    if (bright !== null) {
+    const fresh =
+      current === undefined
+        ? writeRev === revBefore
+        : snapshotRev !== undefined && snapshotRev === writeRev;
+    if (bright !== null && fresh) {
       S.lastAppliedBright = bright;
       S.brightKnown = true;
     }
@@ -1747,15 +1759,55 @@ export function noteExternalBrightness(value: number): void {
  * ve `noteExternalBrightness` ile döngüye "bu bizim yazımız" bildirilir
  * (yoksa sonraki tur bunu dış müdahale sanıp 15 dk saygı penceresi açardı).
  */
-export async function stepBrightness(delta: number): Promise<void> {
+export async function stepBrightness(delta: number, now?: Date): Promise<void> {
   const step = Math.round(delta);
   if (!Number.isFinite(step) || step === 0) return;
+  // Açılışta `lastAppliedBright` 0'dır ama bu "ekran %0" demek değildir.
+  // Bilinmeyen değerden adım atmayız: önce gerçek okuma; alamazsak yazma yok.
+  if (!S.brightKnown) {
+    // Revizyon okumadan ÖNCE: bekleyen okuma esnasında flyout/kısayol yazarsa
+    // (`noteExternalBrightness`) bu sonuç bayattır; yeni değeri ezmez.
+    const readRev = writeRev;
+    const read = credibleBrightness(
+      await invoke<number | null>("brightness_get").catch(() => null),
+    );
+    if (writeRev !== readRev) {
+      log("kısayol: parlaklık okuması bayatladı — yazılmadı", "warn");
+      return;
+    }
+    if (read === null) {
+      log("kısayol: parlaklık okunamadı — yazılmadı", "warn");
+      return;
+    }
+    S.lastAppliedBright = read;
+    S.brightKnown = true;
+  }
   const current = Math.round(S.lastAppliedBright);
-  const next = Math.max(0, Math.min(100, current + step));
+  let next = Math.max(0, Math.min(100, current + step));
+  // Gece penceresi (00:00–01:30) dışında 0'a inmek ekranı karartır; otomatik
+  // yoldaki aynı kapı burada da geçerli. Saat, bekleyen okumadan SONRA okunur:
+  // okuma sırasında pencere kapanmış olabilir.
+  if (next === 0) {
+    const at = now ?? new Date();
+    const safe = sleepCapFor(0, at.getHours(), at.getMinutes());
+    if (safe > 0) next = safe;
+  }
   if (next === current) return;
   try {
+    const writeRevBefore = writeRev;
     const verified = await invoke<number>("brightness_set", { value: next });
-    const applied = Math.round(verified || next);
+    // Onay beklerken daha yeni bir yazım olduysa bu onay bayattır.
+    if (writeRev !== writeRevBefore) {
+      log("kısayol: yazım onayı bayatladı — kayıt korundu", "warn");
+      return;
+    }
+    // Geçersiz/eksik onayı "istenen değer" diye UYDURMA: 0 geçerli bir
+    // onaydır, `null`/aralık dışı ise kayıt güncellenmez.
+    const applied = credibleBrightness(verified);
+    if (applied === null) {
+      log("kısayol: parlaklık doğrulanamadı — kayıt güncellenmedi", "warn");
+      return;
+    }
     noteExternalBrightness(applied);
     log(`kısayol: parlaklık %${current} → %${applied}`, "ok");
   } catch (e) {
@@ -2559,9 +2611,14 @@ async function runTick(reason: TickReason): Promise<void> {
     if (cam !== null && newMeasurement) S.lastCountedCamAt = cam.at;
 
     // Parlaklık tur başına tek okunur (PLAN-v3 §11: tur başına ≤ 1 okuma).
+    // Revizyon okumadan ÖNCE alınır: okuma uçuşurken flyout/kısayol/boost
+    // yazdıysa bu sonuç bayattır. Bayat okuma ne "bilinen" değer olur ne de
+    // üzerine parlaklık yazılır; tur sonundaki `refresh` de onu uygulamaz.
+    const readRev = writeRev;
     const current = await invoke<number>("brightness_get").catch(() => null);
-    if (current !== null && Number.isFinite(current)) S.brightKnown = true;
-    let appliedNow = current ?? S.lastAppliedBright;
+    let staleRead = writeRev !== readRev;
+    if (!staleRead && current !== null && Number.isFinite(current)) S.brightKnown = true;
+    let appliedNow = staleRead ? S.lastAppliedBright : current ?? S.lastAppliedBright;
     // v3.5 (A1): boşta kalınca hedefi düşür. Yalnız otomatik modda ve
     // kilitli/dondurulmuş değilken — o durumlarda kullanıcı niyeti ya da
     // oyun/video kuralı öndedir. `skip` için ön okuma gerekiyor, o yüzden
@@ -2590,7 +2647,13 @@ async function runTick(reason: TickReason): Promise<void> {
     }
     // Ekran kapalıyken (WMI 0) tema da değiştirilmez: kilit ekranında
     // cli.json yazıp durmak anlamsız (PLAN-v3 §2/A6).
-    const skip = skipReason({ locked: S.locked, current, desired: target });
+    // Bayat okumayı "ekran kapalı" gibi yorumlamayız: tema/karar bu turda
+    // eski değere göre kilitlenmesin.
+    const skip = skipReason({
+      locked: S.locked,
+      current: staleRead ? null : current,
+      desired: target,
+    });
     const screenOff = skip !== null && skip !== "kilitli";
 
     let themeChanged = false;
@@ -2648,7 +2711,7 @@ async function runTick(reason: TickReason): Promise<void> {
     // ---- parlaklık: yumuşak adım, dış müdahale ve ekran kapalı koruması ----
     let wroteBright = false;
     let respected = false;
-    if (!effFixed && !skip) {
+    if (!effFixed && !skip && !staleRead) {
       if (Date.now() < S.respectUntil) {
         // Dış müdahale saygı penceresi: yazma yok, sadece bekle.
         respected = true;
@@ -2685,24 +2748,46 @@ async function runTick(reason: TickReason): Promise<void> {
           }
         }
         if (next !== current) {
-          try {
-            const verified = await invoke<number>("brightness_set", { value: Math.round(next) });
-            brightWarned = "";
-            S.lastWritten = { value: Math.round(verified || next), at: Date.now() };
-            appliedNow = Math.round(verified || next);
-            wroteBright = true;
-            log(`parlaklık %${current} → %${appliedNow}`, "ok");
-            void voiceEvent("brightness", { from: current, to: appliedNow });
-          } catch (e) {
-            const msg = String(e);
-            if (brightWarned !== msg) {
-              brightWarned = msg;
-              log("parlaklık yazılamadı: " + msg, "bad");
-              toastErrOnce("Parlaklık yazılamadı", msg);
+          // Okuma ile yazım arasındaki await'lar (boşta, tema, `decide_brightness`)
+          // sürerken daha yeni bir yazım onaylanmış olabilir. O zaman bu turun
+          // `current` tabanı bayattır: üzerine yazma, kullanıcı değeri kalsın.
+          if (writeRev !== readRev) {
+            staleRead = true;
+            log("parlaklık okuması bayatladı — bu tur yazılmadı", "warn");
+          } else {
+            try {
+              const verified = await invoke<number>("brightness_set", { value: Math.round(next) });
+              brightWarned = "";
+              // Onay okunamaz/aralık dışıysa değeri "bilinen" sayma; yalnız
+              // gerçek readback (0 dahil) sahiplik/ilerleme kaydı yazar.
+              const ack = credibleBrightness(verified);
+              if (ack === null) {
+                log(
+                  `parlaklık yazıldı doğrulanamadı (okunan: ${String(verified)}) — kayıt güncellenmedi`,
+                  "warn",
+                );
+              } else {
+                S.lastWritten = { value: ack, at: Date.now() };
+                appliedNow = ack;
+                wroteBright = true;
+                log(`parlaklık %${current} → %${appliedNow}`, "ok");
+                void voiceEvent("brightness", { from: current, to: appliedNow });
+              }
+            } catch (e) {
+              const msg = String(e);
+              if (brightWarned !== msg) {
+                brightWarned = msg;
+                log("parlaklık yazılamadı: " + msg, "bad");
+                toastErrOnce("Parlaklık yazılamadı", msg);
+              }
             }
           }
         }
       }
+    } else if (staleRead) {
+      // Arada daha yeni bir yazım onaylandı: bu turun okuması bayat. Yazma
+      // yok; bir sonraki tur / `refresh` güncel değeri taban alır.
+      log("parlaklık okuması bayatladı — bu tur yazılmadı", "warn");
     } else if (skip && skip !== "kilitli") {
       if (!S.screenOffLogged) {
         S.screenOffLogged = true;
@@ -2781,7 +2866,7 @@ async function runTick(reason: TickReason): Promise<void> {
     // Tur sonu: anahtar kapatma tur sürerken geldiyse bekleyen niyet burada
     // tüketilir; kilit/duraklatma hâlâ geçerliyse reconcile yazmadan erteler.
     await consumeBoostIntent("anahtar kapandı");
-    await refresh(current === null ? null : appliedNow);
+    await refresh(current === null ? null : appliedNow, readRev);
   } catch (e) {
     log("hata: " + String(e), "bad");
     render();
@@ -2849,8 +2934,10 @@ async function notifyBreak(): Promise<void> {
   if (!shouldNotify(e, lastNotifyAt, { enabled: S.breakEnabled, quiet })) return;
   const { title, body } = say(e);
   if (!body) return;
-  lastNotifyAt.break = e.now;
+  // Bildirim hazır değilse damga vurulmaz: 15 dk penceresi boşa yanmasın,
+  // hazır olduğunda ilk gerçek bildirim çıkabilsin.
   if (!S.notifyReady) return;
+  lastNotifyAt.break = e.now;
   try {
     await sendNotification({ title, body });
   } catch {
