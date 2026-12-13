@@ -484,11 +484,16 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* Dar kip: HDR/hata uyarısı da görünürken dikey yer kalmıyor. Boşluklar
-   kısalır, neden tek satıra iner (tam metin title'da kalır) — alt satırlar
-   kırpılmaz, pencere kaymaz. */
-.fx:has(.fx-hdr:not([hidden])) .freeze-note {
-  -webkit-line-clamp: 1;
-  max-height: 24px;
+   kısalır, neden GERÇEK tek satır olur: nowrap + ellipsis, alt satırdan
+   parça sızmaz; tam metin `title`da kalır. */
+.fx:has(.fx-hdr:not([hidden]), .fx-error:not([hidden])) .freeze-note {
+  display: block;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  max-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .fx:has(.fx-hdr:not([hidden]), .fx-error:not([hidden])) {

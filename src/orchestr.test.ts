@@ -39,6 +39,13 @@ interface MockState {
   brightGetValue?: unknown;
   /** Tanımlıysa brightness_set bu değeri döndürür (0 gerçek okuma). */
   brightSetValue?: unknown;
+  /** Son brightness_set çağrısının argümanı (yazılan değeri doğrulamak için). */
+  lastBrightSet?: unknown;
+  /** true: theme_get hemen çözülür (tick gibi uzun turlar asılı kalmasın). */
+  autoThemeGet: boolean;
+  /** true: decide_brightness yanıtı test tarafından çözülene kadar asılı kalır. */
+  holdDecide: boolean;
+  decidePending: Pending[];
 }
 
 function mockPlugin(dir: string): Plugin {
@@ -116,6 +123,9 @@ export const invoke = (cmd, args) => globalThis.__ssInvokeById[id](cmd, args);\n
     brightGetPending: [],
     calls: [],
     holdBrightGet: false,
+    autoThemeGet: false,
+    holdDecide: false,
+    decidePending: [],
   };
   const byId = ((globalThis as any).__ssInvokeById ??= {});
   byId[id] = (cmd: string, args: unknown): Promise<unknown> => {
@@ -124,7 +134,14 @@ export const invoke = (cmd, args) => globalThis.__ssInvokeById[id](cmd, args);\n
       return new Promise((resolve, reject) => state.theme.push({ args, resolve, reject }));
     }
     if (cmd === "theme_get") {
+      if (state.autoThemeGet) return Promise.resolve(DEFAULTS.theme_get);
       return new Promise((resolve, reject) => state.themeGet.push({ args, resolve, reject }));
+    }
+    if (cmd === "decide_brightness") {
+      if (state.holdDecide) {
+        return new Promise((resolve, reject) => state.decidePending.push({ args, resolve, reject }));
+      }
+      return Promise.resolve(45);
     }
     if (cmd === "brightness_get") {
       if (state.holdBrightGet) {
@@ -137,6 +154,7 @@ export const invoke = (cmd, args) => globalThis.__ssInvokeById[id](cmd, args);\n
       );
     }
     if (cmd === "brightness_set") {
+      state.lastBrightSet = (args as any)?.value;
       return Promise.resolve(
         state.brightSetValue !== undefined
           ? state.brightSetValue
@@ -343,6 +361,130 @@ test("tick öncesi alınan parlaklık anlık görüntüsü dış yazımı ezmez"
     await refreshing;
     assert.equal(mod.S.lastAppliedBright, 88, "güncel rev kazanmalı");
   } finally {
+    await server.close();
+  }
+});
+
+test("tur sürerken parlaklık okuması beklerken dış yazım: bayat okuma yazmaz", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.autoThemeGet = true;
+    state.holdBrightGet = true;
+    const ticking = mod.tick("tur");
+    await until(() => state.brightGetPending.length === 1);
+    // Tur brightness_get beklerken kullanıcı flyout/kısayoldan yazdı.
+    mod.noteExternalBrightness(88);
+    state.holdBrightGet = false; // sonraki okumalar (doğrulama) asılı kalmasın
+    state.brightGetPending[0].resolve(40);
+    await ticking;
+    assert.equal(mod.S.lastAppliedBright, 88, "yeni dış değer kazanmalı");
+    assert.equal(
+      state.calls.filter((c) => c === "brightness_set").length,
+      0,
+      "bayat okuma üzerine parlaklık yazılmamalı",
+    );
+    assert.equal(mod.S.brightKnown, true);
+  } finally {
+    await server.close();
+  }
+});
+
+test("okuma sonrası karar beklerken dış yazım: otomatik yazım iptal", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.autoThemeGet = true;
+    state.holdDecide = true;
+    const ticking = mod.tick("tur");
+    await until(() => state.decidePending.length === 1);
+    // Okuma bitti, `decide_brightness` uçuşurken kullanıcı el attı.
+    mod.noteExternalBrightness(88);
+    state.decidePending[0].resolve(45);
+    await ticking;
+    assert.equal(
+      state.calls.filter((c) => c === "brightness_set").length,
+      0,
+      "yazım anında rev değiştiyse otomatik yazım yapılmamalı",
+    );
+    assert.equal(mod.S.lastAppliedBright, 88, "kullanıcı değeri korunur");
+  } finally {
+    await server.close();
+  }
+});
+
+test("otomatik yazım geçersiz onayı bilinen değer saymaz", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.autoThemeGet = true;
+    state.brightGetValue = 40;
+    state.brightSetValue = null; // onay okunamadı
+    const before = { value: 40, at: Date.now() - 60_000 };
+    mod.S.lastWritten = before;
+    await mod.tick("tur");
+    assert.equal(state.lastBrightSet, 45, "istenen değer gerçekten yazıldı");
+    assert.deepEqual(mod.S.lastWritten, before, "doğrulanmayan onay kayda geçmez");
+  } finally {
+    await server.close();
+  }
+});
+
+test("kısayol ilk okuması beklerken dış yazım: yeni değer korunur", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.holdBrightGet = true;
+    const stepping = mod.stepBrightness(5);
+    await until(() => state.brightGetPending.length === 1);
+    mod.noteExternalBrightness(70);
+    state.holdBrightGet = false;
+    state.brightGetPending[0].resolve(40);
+    await stepping;
+    assert.equal(mod.S.lastAppliedBright, 70, "bayat ilk okuma yeni değeri ezmemeli");
+    assert.equal(
+      state.calls.filter((c) => c === "brightness_set").length,
+      0,
+      "bayat okumadan adım yazılmamalı",
+    );
+  } finally {
+    await server.close();
+  }
+});
+
+test("kısayol geçersiz onayda istenen değeri uydurmaz", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  try {
+    state.brightGetValue = 50;
+    state.brightSetValue = null; // onay okunamadı/geçersiz
+    await mod.stepBrightness(5);
+    assert.equal(mod.S.lastAppliedBright, 50, "uydurulmuş 55 kaydedilmemeli");
+  } finally {
+    await server.close();
+  }
+});
+
+test("kısayol 0 koruması bekleyen okumadan sonraki saati kullanır", async () => {
+  const { server, mod, state } = await loadOrchestr();
+  const RealDate = globalThis.Date;
+  let fakeHour = 0; // okuma başlarken gece penceresi (00:00–01:30)
+  class FakeDate extends RealDate {
+    constructor(...args: any[]) {
+      if (args.length === 0) super(2026, 6, 1, fakeHour, 0, 0, 0);
+      else super(...(args as [number, number, number, number, number, number, number]));
+    }
+  }
+  try {
+    (globalThis as any).Date = FakeDate;
+    state.holdBrightGet = true;
+    state.brightGetValue = 5;
+    state.brightSetValue = 1;
+    const stepping = mod.stepBrightness(-10);
+    await until(() => state.brightGetPending.length === 1);
+    fakeHour = 12; // okuma beklerken pencere kapandı
+    state.holdBrightGet = false;
+    state.brightGetPending[0].resolve(5);
+    await stepping;
+    assert.equal(state.lastBrightSet, 1, "0 yerine 1 yazılmalı (okuma sonrası saat)");
+    assert.equal(mod.S.lastAppliedBright, 1);
+  } finally {
+    (globalThis as any).Date = RealDate;
     await server.close();
   }
 });

@@ -292,16 +292,27 @@ const emit = async (payload) => {
   }
   // HDR + hata + gerçek dondurma aynı 340×420 karede: üçü de görünür,
   // hiçbiri kırpılmaz, pencere kaymaz.
-  await emit({ hdr: true, freezeReason: "uygulama: cs2.exe", gameBright: false });
+  // Uzun neden + HDR + hata: dar kipte neden GERÇEK tek satır nowrap ellipsis
+  // olmalı; alt satırdan parça sızmaz, tam metin title'da kalır.
+  const denseReason = `tam ekran (${"cok-uzun-uygulama-adi-".repeat(8)}.exe)`;
+  await emit({ hdr: true, freezeReason: denseReason, gameBright: false });
   const triple = await page.evaluate(() => {
     const fx = document.querySelector(".fx");
+    const note = document.getElementById("freeze-note");
+    const cs = note ? getComputedStyle(note) : null;
+    const box = note ? note.getBoundingClientRect() : null;
     return {
       overX: Math.round(fx.scrollWidth - fx.clientWidth),
       overY: Math.round(fx.scrollHeight - fx.clientHeight),
       hdr: !document.getElementById("fx-hdr").hidden,
       err: !document.getElementById("fx-error").hidden,
-      note: !document.getElementById("freeze-note").hidden,
+      note: note ? !note.hidden : false,
       bright: !document.getElementById("fx-bright").hidden,
+      noteHeight: box ? Math.round(box.height) : -1,
+      lineHeight: cs ? parseFloat(cs.lineHeight) : -1,
+      whiteSpace: cs ? cs.whiteSpace : "",
+      textOverflow: cs ? cs.textOverflow : "",
+      title: note ? (note.getAttribute("title") ?? "") : "",
     };
   });
   if (triple.overX > 0 || triple.overY > 0) {
@@ -311,6 +322,20 @@ const emit = async (payload) => {
     problems.push("HDR+hata+freeze: uyarılardan biri görünmüyor");
   }
   if (!triple.bright) problems.push("HDR+hata+freeze: parlaklık değeri kayboldu");
+  if (triple.noteHeight > triple.lineHeight + 14) {
+    problems.push(
+      `HDR+hata+freeze: neden ${triple.noteHeight}px (tek satır ~${triple.lineHeight}px) — alt satır sızıyor`,
+    );
+  }
+  if (triple.whiteSpace !== "nowrap" || triple.textOverflow !== "ellipsis") {
+    problems.push(
+      `HDR+hata+freeze: neden "${triple.whiteSpace}/${triple.textOverflow}" (nowrap/ellipsis beklenir)`,
+    );
+  }
+  const denseExe = denseReason.match(/\((.+)\)/)?.[1] ?? "";
+  if (!triple.title.includes(denseExe)) {
+    problems.push("HDR+hata+freeze: tam neden title'da yok");
+  }
   await page.screenshot({ path: join(out, "fx-hdr-error.png") });
   await emit({ hdr: false, freezeReason: null });
   await page.evaluate(() => {
@@ -456,8 +481,8 @@ const emit = async (payload) => {
   }
   if (!(await whyHidden())) problems.push("freeze temizleme: görünür neden gizlenmedi");
 
-  // Uzun neden + HDR aynı 340×420 karede: kutu iki satırda kalır, hiçbir
-  // satır kırpılmaz; tam metin title'da erişilebilir kalır.
+  // Uzun neden + HDR aynı 340×420 karede: neden dar kipte TEK satır nowrap
+  // ellipsis; kutu .fx içinde kalır, belge taşmaz, tam metin title'da durur.
   const longReason = `tam ekran (${"cok-uzun-uygulama-adi-".repeat(8)}.exe)`;
   await emit({ hdr: true, freezeReason: longReason });
   const long = await page.evaluate(() => {
@@ -465,15 +490,20 @@ const emit = async (payload) => {
     const row = document.getElementById("freeze-note");
     const fxBox = fx.getBoundingClientRect();
     const rowBox = row ? row.getBoundingClientRect() : null;
+    const cs = row ? getComputedStyle(row) : null;
     return {
       overX: Math.round(fx.scrollWidth - fx.clientWidth),
       overY: Math.round(fx.scrollHeight - fx.clientHeight),
       docOverX: Math.round(document.documentElement.scrollWidth - window.innerWidth),
       docOverY: Math.round(document.documentElement.scrollHeight - window.innerHeight),
       bottom: Math.round(fxBox.bottom),
+      fxWidth: Math.round(fxBox.width),
+      rowWidth: rowBox ? Math.round(rowBox.width) : -1,
       rowOverX: row ? Math.round(row.scrollWidth - row.clientWidth) : -1,
       rowInside: rowBox ? rowBox.bottom <= fxBox.bottom + 0.5 : false,
       rowHeight: rowBox ? Math.round(rowBox.height) : -1,
+      whiteSpace: cs ? cs.whiteSpace : "",
+      textOverflow: cs ? cs.textOverflow : "",
       title: row ? (row.getAttribute("title") ?? "") : "",
       shown: row ? !row.hidden : false,
     };
@@ -484,7 +514,18 @@ const emit = async (payload) => {
   if (long.docOverX > 0) problems.push(`freeze uzun neden: belge yatay taşma +${long.docOverX}px`);
   if (long.docOverY > 0) problems.push(`freeze uzun neden: belge dikey taşma +${long.docOverY}px`);
   if (long.bottom > 421) problems.push(`freeze uzun neden: .fx alt kenarı ${long.bottom}px`);
-  if (long.rowOverX > 0) problems.push(`freeze uzun neden: satır yatay taşma +${long.rowOverX}px`);
+  // nowrap + ellipsis'te scrollWidth > clientWidth beklenir; önemli olan
+  // satırın KUTUSUNUN pencere içinde kalması ve kırpmanın "…" ile olması.
+  if (long.whiteSpace === "nowrap") {
+    if (long.rowWidth > long.fxWidth + 0.5) {
+      problems.push(`freeze uzun neden: satır ${long.rowWidth}px > .fx ${long.fxWidth}px`);
+    }
+    if (long.textOverflow !== "ellipsis") {
+      problems.push("freeze uzun neden: nowrap ama ellipsis yok");
+    }
+  } else if (long.rowOverX > 0) {
+    problems.push(`freeze uzun neden: satır yatay taşma +${long.rowOverX}px`);
+  }
   if (!long.rowInside) problems.push("freeze uzun neden: satır .fx kutusunun dışına taşıyor");
   if (long.rowHeight > 48) problems.push(`freeze uzun neden: satır ${long.rowHeight}px (iki satırı aşıyor)`);
   const longExe = longReason.match(/\((.+)\)/)?.[1] ?? "";
