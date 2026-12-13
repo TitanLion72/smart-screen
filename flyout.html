@@ -15,6 +15,7 @@
   #fx-pause      | button     | Duraklat / Devam et                        | emit pause-1h; aria-pressed + .active
   #fx-dayoff     | button     | Bugün                                       | emit day-off; aria-pressed + .active
   #fx-lock       | button     | Kilitle                                     | emit lock; aria-pressed + .active
+  #freeze-note   | div        | gerçek dondurma nedeni; yoksa gizli         | text + hidden; .fx[data-freeze] = none|paused|locked|game|app|fullscreen
   #fx-error      | div        | hata (3 sn sonra gizlenir)                  | text + hidden; role="status"
   #fx-hdr        | div        | HDR açıkken ekran sarılaştırılamıyor        | hidden = !hdr
   #fx-settings   | button     | Ayarlar →                                   | emit open-main + hide
@@ -68,6 +69,11 @@
         <button type="button" id="fx-dayoff" class="btn-toggle" aria-pressed="false">Bugün</button>
         <button type="button" id="fx-lock" class="btn-toggle" aria-pressed="false">Kilitle</button>
       </div>
+
+      <!-- Gerçek dondurma nedeni: yalnız gerçekten dondurulduysa görünür.
+           Kilit/duraklatma/tam ekran/korunan uygulama ayrımı metinde dürüstçe
+           yazılır; keyfi bir exe "oyun" diye etiketlenmez. -->
+      <div class="freeze-note" id="freeze-note" role="status" hidden></div>
 
       <!-- Hata: tek satır, sessiz yutma yok -->
       <div class="fx-error" id="fx-error" role="status" hidden></div>
