@@ -133,6 +133,59 @@ fn parse_status(output: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+    use std::process::Command;
+
+    /// Alt surecte `launcher_exe()` sonucunu yazdirmak icin isaret.
+    const LAUNCHER_PROBE_ENV: &str = "SMART_SCREEN_AUTOSTART_PROBE";
+
+    /// `launcher_exe()` ciktisini izole bir alt surecte toplar.
+    ///
+    /// `LOCALAPPDATA` yalnizca alt surecte degistirilir; test surecinin
+    /// ortami kirlenmez, paralel testlerle yaris olmaz.
+    fn probe_launcher(localappdata: &Path) -> PathBuf {
+        let test_exe = std::env::current_exe().expect("test exe yolu alinamadi");
+        let out = Command::new(test_exe)
+            .args([
+                "--exact",
+                "autostart::tests::launcher_probe_child",
+                "--nocapture",
+            ])
+            .env(LAUNCHER_PROBE_ENV, "1")
+            .env("LOCALAPPDATA", localappdata)
+            .output()
+            .expect("launcher probe calistirilamadi");
+        assert!(out.status.success(), "probe basarisiz: {out:?}");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let line = stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("PROBE_OK="))
+            .unwrap_or_else(|| panic!("probe cikti vermedi: {stdout}"));
+        PathBuf::from(line.trim())
+    }
+
+    /// Cakismayan gecici dizin (pid + nanos).
+    fn unique_temp_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("saat geri gitti")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("gecici dizin olusturulamadi");
+        dir
+    }
+
+    /// Yalniz probe ortam degiskeni varken calisir; normal test kosusunda susar.
+    #[test]
+    fn launcher_probe_child() {
+        if std::env::var_os(LAUNCHER_PROBE_ENV).is_none() {
+            return;
+        }
+        match launcher_exe() {
+            Ok(path) => println!("PROBE_OK={}", path.display()),
+            Err(err) => println!("PROBE_ERR={err}"),
+        }
+    }
 
     #[test]
     fn empty_means_disabled() {
@@ -176,18 +229,32 @@ mod tests {
 
     #[test]
     fn launcher_prefers_installed_exe() {
-        let chosen = launcher_exe().expect("exe yolu");
-        if let Some(installed) = installed_exe() {
-            assert_eq!(chosen, installed, "kurulu surum varken o secilmeli");
-        }
-        assert!(
-            !chosen
-                .display()
-                .to_string()
-                .to_ascii_lowercase()
-                .contains("\\target\\debug\\"),
-            "acilista dev yolu secilmemeli"
+        // 1) Kurulu surum yok: portable davranis, `current_exe()` secilir.
+        let empty_root = unique_temp_dir("ss-autostart-empty");
+        let portable = probe_launcher(&empty_root);
+        let current = std::env::current_exe().expect("test exe yolu alinamadi");
+        assert_eq!(
+            portable, current,
+            "kurulu surum yokken current_exe secilmeli"
         );
+        std::fs::remove_dir_all(&empty_root).ok();
+
+        // 2) Kurulu surum var: kurulu yol secilir, dev yolu asla sizmaz.
+        let installed_root = unique_temp_dir("ss-autostart-installed");
+        let app_dir = installed_root.join("smart-screen");
+        std::fs::create_dir_all(&app_dir).expect("kurulum dizini olusturulamadi");
+        let installed = app_dir.join("smart-screen.exe");
+        std::fs::write(&installed, b"MZ").expect("sahte kurulu exe yazilamadi");
+
+        let chosen = probe_launcher(&installed_root);
+        assert_eq!(chosen, installed, "kurulu surum varken o secilmeli");
+        assert_ne!(chosen, current, "kurulu surum varken dev exe secilmemeli");
+        assert!(
+            !is_dev_path(&chosen.display().to_string()),
+            "acilista dev yolu secilmemeli: {}",
+            chosen.display()
+        );
+        std::fs::remove_dir_all(&installed_root).ok();
     }
 
     #[test]
