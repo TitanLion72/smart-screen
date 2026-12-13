@@ -15,13 +15,13 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) izler.
 
 _(henüz yayınlanmadı)_
 
-## [5.1.0] - 2026-12-11 (hazırlık — yayınlanmadı)
+## [5.1.0] - 2026-12-13
 
 "Yazmadıysak yazıldı demeyiz"
 
-Bu başlık 5.1.0 yayın adayının hazırlık notlarıdır. Sürüm, yalnız yetkili
-release kapısı tüm doğrulamaları geçtikten sonra yayınlanır; bu kayıt tek
-başına yayınlandı anlamına gelmez.
+Bu sürüm onaylı **optik enstrüman** arayüzünü, gerçek tıklama QA setini, sürüm
+tutarlılığı kapısını, altı RustSec düzeltmesini ve dürüstlük odaklı davranış
+düzeltmelerini bir araya getirir.
 
 ### Added
 - **Sürüm tutarlılığı kapısı.** `tools/check-version.mjs`; `package.json`,
@@ -29,34 +29,63 @@ başına yayınlandı anlamına gelmez.
   `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json` ve CHANGELOG başlığını
   tek sürümde doğrular. Eksik/okunamayan alan ve etiket uyuşmazlığı kapıyı
   kapatır; etiket denetimi yalnız GitHub `GITHUB_REF_TYPE=tag` olayında çalışır.
-- **CI tarayıcı QA işi.** Windows CI artık kök bağımlılıkları `npm ci` ile
-  kuruyor, mevcut kontrolleri ve derlemeyi koşuyor, `qa` bağımlılıklarını
-  kilitli yerel Playwright ile kurup Chromium'u indiriyor ve `qa/run.mjs`
-  girişini çalıştırıyor. İş yalnız okuma yetkisiyle kalır.
+- **CI tarayıcı QA işi.** Windows CI'ya kök `npm ci`, mevcut birim/token/güvenlik
+  kontrolleri, derleme, `qa` içinde kilitli `npm ci` ve yerel Playwright ile
+  Chromium kurulumunu izleyen `qa/run.mjs` işi eklendi. İş yalnız okuma
+  yetkisiyle (`contents: read`) çalışır.
+- **Sade kadran ve Sıkı yoğunluk.** Ayarlar → Görünüm'de kadran **Tam/Sade**
+  seçilir; Sade yalnız uygulanan değeri ve kısa durum satırını gösterir.
+  **Sıkı** yoğunluk 760×600 gibi küçük pencerede taşmayı bitirir.
 
 ### Changed
 - **Onaylı optik enstrüman yerleşimi.** Tek pencere; üst çubukta dört Türkçe
   sekme (Durum · Profiller · Geçmiş · Ayarlar), kadran/ray tabanlı Durum ve
   gruplu Ayarlar. İşlevsel OpenCode/Windows tema uygulaması korunur.
-- **Kamera yalnız kullanıcı niyetiyle tazelenir.** `manuel`/`flyout` taze örnek
-  ister; arka plan sinyalleri ortak kadansa uyar. Bayat örnek taze sayılmaz;
-  `auto`/`light` kararı zaman yedeğine düşer, uydurma lux üretilmez.
+- **Kamera kadansı netleşti.** 60 sn'lik tur her seferinde kamerayı açmaz:
+  `manuel`/`flyout` taze örnek ister, arka plan turları paylaşılan kadansa uyar
+  (varsayılan 5 dk; pil %30/20/10 altında 10/20/30 dk). Başarısız deneme 30 sn
+  içinde yinelenmez; bayat örnek taze sayılmaz ve `auto`/`light` kararı zaman
+  yedeğine düşer — uydurma lux üretilmez.
+- **Kadran bilinmeyen değerde 0 göstermez.** İlk okuma gelmeden rakam `—`
+  olur, geçiş animasyonu başlamaz; alt etiket hedefi ve etkin kısıtları yazar,
+  grafik etiketleri hizalanır.
 - **Dondurma/oyun parlaklığı gerçek medya ile sınırlı.** Varsayılan kapalı;
   allowlist işe-devam listesidir, boost uygunluğu değildir. Kilit/duraklatma
   geri yazımı erteler ve başarısızlığı açıkça loglar; kullanıcının fiziksel
   ayarı ezilmez.
 - **Duraklatma ve uyku tavanı kalıcı.** Boş tavan önceki geçerli değeri korur
   (yoksa 15); geçerli sıfırdan büyük değere yapay taban eklenmez. 00:00–01:30
-  dışında sonuç parlaklık gerçekten >0 olur; pencerede açık `0` korunur.
+  dışında hedef `0` yazılmaz; pencerede açık `0` korunur.
 - **Lisans ve profil sınırları çalışma anında uygulanır.** Ücretsiz kullanıcıda
   bağlı profil `apps` listesini korur ama yalnız sistem hedefi uygulanır; harici
   DDC yazımı tek/bilinmeyen monitörde de Pro ister, ücretsizde WMI yedeği dener.
-  Kelvin `Deferred`/`Small`/`Accepted`/`Verified`/`Failed` ayrımını korur;
-  "doğrulandı" yalnız gerçek readback ile denir.
+  Monitör Kelvin yazımı `written`/`deferred`/`unchanged`/`unsupported`/`failed`
+  sözleşmesini kullanır. `written` sürücünün kabulüdür; DDC readback
+  yapılmadığından "doğrulandı" denmez. `deferred`/`unsupported`/`failed`
+  önbelleğe yazılmaz, doğal kadansla yeniden denenir; elle seçimde yazılımsal
+  gamma yedeğine düşülür.
 - **Profil kaydı ve log geri alma dürüst.** `saveDraft` tema sonucunu bekler;
   başarısız sonuçta `appliedKey` yazılmaz. Log temizleme Rust snapshot/restore,
   500 satır halkası ve temizleme sırasında gelen yeni satırların korunmasıyla
   tamamlanır.
+
+### Fixed
+- **20-20-20 bildirimi 15 dakikada bir.** Aynı tür sistem bildirimi
+  `shouldNotify` ile sınırlanır: 5 dk erteleme sonrası bant yeniden görünür ama
+  OS bildirimi tekrarlamaz. Bildirim hazır değilken damga vurulmaz, pencere boşa
+  yanmaz.
+- **Profil düzenleyici ve Kontrol satırları küçük pencerede taşmaz.**
+  `#profile-editor` dikey akışta küçülmez; 760×600/800×600'de etiketler kaydet
+  çubuğunun altına inmez. v5 yeniden yazımında düşen `.diag-*` stilleri geri
+  geldi, Kontrol kartı hizalı okuma satırlarına döndü. QA senaryosu gerçek
+  tıklamayla 760/800/1040/1280 geometrisini doğrular.
+
+### Security
+- **Altı RustSec uyarısı giderildi.** Geçişli `cookie` 0.18.3, `serde_json`
+  1.0.157 ve `url` 2.5.9 sürümlerine çekildi; `ed25519-dalek` 3.0'a taşınıp
+  `curve25519-dalek` 5.1.0'a ulaştı. `license.rs` API'si değişmedi. Yeni kilitte
+  bu altı kayıt yok; kalan `cargo audit` çıktısı uyarı düzeyindeki
+  bakımsız/yanked kayıtlardır ve bu sürümde kapatılmadı.
 
 ### Removed
 - Çalışma anında görsel palet/şablon seçici, `templates.css` katmanı ve

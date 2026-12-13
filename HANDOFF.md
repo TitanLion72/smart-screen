@@ -1,10 +1,17 @@
-# HANDOFF - smart-screen (güncel: v5.1.0 hazırlığı, 2026-12-11)
+# HANDOFF - smart-screen (güncel: v5.1.0 sürüm ağacı, 2026-12-13)
 
-## v5.1.0 sürüm/CI/doküman hazırlığı (2026-12-11)
+## v5.1.0 birleşik sürüm kapsamı (2026-12-13)
 
-- Bu iş `work/smart-screen-v5.1-release-meta` dalında, `67c114a` tabanında
-  yürüdü; uygulama kaynağı, görsel/QA dalları ve Winget/hash dosyaları bu dalda
-  değişmedi. Sürüm yalnız metadata + doküman olarak 5.1.0'a çekildi.
+- Sürüm ağacı `6b0115b`'de duruyor. `2382307` incelenmiş v5.1 adayını gerçek
+  tıklama QA dalıyla birleştirdi; `6b0115b` profil düzenleyicinin küçük
+  pencerede taşmasını ve Kontrol kartının düşen satır stillerini düzeltti.
+- Kapsam tek bir metadata işi değil, birleşik bir sürümdür: onaylı **optik
+  enstrüman** arayüzü (U2: palet/şablon katmanı ve `scene.ts` emekli, dört
+  Türkçe sekme, kadran/ray, gruplu Ayarlar), gerçek tıklama QA (Q1:
+  `qa/run.mjs` + `audit-*`), `tools/check-version.mjs` sürüm kapısı, CI
+  tarayıcı QA işi, altı RustSec düzeltmesi (`7874bc3`), 20-20-20 bildirim
+  sınırı (`c5b096b`), kadran/etiket dürüstlüğü (`13b9fb0`), Sade kadran ve
+  Sıkı yoğunluk.
 - `tools/check-version.mjs` tek kaynağı `package.json` kabul eder; npm lock'un
   iki kök alanı, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` ve CHANGELOG
   başlığı eşleşmezse exit 1 verir. Eksik/okunamayan alan da kırmızıdır.
@@ -14,20 +21,23 @@
   kontrolleri, derleme, `qa` içinde kilitli `npm ci`, yerel Playwright ile
   Chromium kurulumu ve `node run.mjs`. İş read-only (`contents: read`) kalır;
   mevcut `rust`, `audit`, `frontend` işleri korunur.
-- README/AGENTS onaylı **optik enstrüman** yönüne çekildi: üst çubukta dört
-  Türkçe sekme, Durum'da kadran/ray, gruplu Ayarlar; çalışma anında palet/şablon
-  ve `scene.ts` yok, işlevsel OpenCode/Windows tema uygulaması korunuyor.
-- U2 (palet/şablon/scene emekliliği) ve Q1 (gerçek tıklama QA) bu metadata
-  dalında birleşmiş değildir. Bu yüzden eski QA'yı "v5.1 PASS" diye sunma;
-  nihai doğrulama Task 9 + build birleşmesinden sonra tam ağaçta koşulur.
+- README/AGENTS onaylı **optik enstrüman** yönünde; README yayın bağlantısı
+  sürüm-nötr `releases/latest` adresidir. Çalışma anında palet/şablon ve
+  `scene.ts` yok, işlevsel OpenCode/Windows tema uygulaması korunuyor.
+- **Bekleyen entegrasyon:** `work/v51-freeze` dalındaki `88c71c7` (flyout'ta
+  görünür `#freeze-note` + `data-freeze` türü; keyfi exe "oyun" sayılmaz) ve
+  `c3b1d64` (tur içi okuma `writeRev` ile korunur; kısayol bilinmeyen
+  parlaklıktan yazmaz, gerçek 0 readback'i korur, gece dışı 0 hedefini
+  kelepçeler) bu ağaçta **yoktur**. Birleşirse kapsam genişler; birleşmeden
+  bunları v5.1 notu gibi sunma.
 - Eski 3.6.x Winget ağacı yayınlanmış metadata'dır. `latest.json` Git'te
   izlenmez; `.gitignore` kapsamındadır. `tools/release-manifest.mjs`, bu dosyayı
   gerçek imzalı NSIS kurulum paketi ve ona ait `.sig` dosyasından üretir;
-  `latest.json` GitHub Release varlığı olarak yüklenir.
-  Gerçek imzalı 5.1.0 paketleri hazır olmadan yeni manifest/hash/updater kaydı
-  üretilmez; bu dalda yayın/tag/push yapılmadı. Yetkili yayın R1 kapısındadır.
-- CHANGELOG'daki 5.1.0 başlığı "hazırlık — yayınlanmadı" der; sürüm notu
-  üretimi ve yayın ayrı kapıdır.
+  `latest.json` GitHub Release varlığı olarak yüklenir. İmzalı 5.1.0 paketleri
+  hazır olmadan yeni manifest/hash/updater kaydı üretilmez.
+- Bu ağaçta yayın, tag veya push yapılmadı. Paketleme, imzalama, manifest
+  üretimi ve yayın ayrı kapıdır. README/HANDOFF/CHANGELOG yayın öncesi gerçeği
+  anlatır; "yayınlandı", "CI geçti" ya da "son smoke PASS" iddiası taşımaz.
 
 ## ⚠️ KURAL (2026-10-26, acı deneyimle): ARAYÜZ GÖRMEDEN YAYIN YOK
 

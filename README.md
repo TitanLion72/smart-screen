@@ -7,8 +7,7 @@ Oyun / video / PDF açıkken veya kilitliyken hiçbir şeye dokunmaz. Göz sağl
 - Platform: Windows (Tauri v2, Rust backend, vanilla TS frontend)
 - Tek pencere, serbest boyutlandırılabilir (min 760×600): üst çubukta dört
   Türkçe sekme (**Durum / Profiller / Geçmiş / Ayarlar**)
-- Yayınlar: [GitHub Releases](https://github.com/TitanLion72/smart-screen/releases)
-  (v0.1.0 → v3.6.2; v5.1.0 hazırlık aşamasında, yayınlanmadı)
+- Yayınlar: [GitHub Releases](https://github.com/TitanLion72/smart-screen/releases/latest)
 
 ## Kurulum (kullanıcı)
 
