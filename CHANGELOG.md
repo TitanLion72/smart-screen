@@ -35,7 +35,8 @@ düzeltmelerini bir araya getirir.
   yetkisiyle (`contents: read`) çalışır.
 - **Sade kadran ve Sıkı yoğunluk.** Ayarlar → Görünüm'de kadran **Tam/Sade**
   seçilir; Sade yalnız uygulanan değeri ve kısa durum satırını gösterir.
-  **Sıkı** yoğunluk 760×600 gibi küçük pencerede taşmayı bitirir.
+  **Sıkı** yoğunluk küçük pencerede boşlukları sıkar; 760×600'de profil
+  düzenleyici taşması ayrı düzeltmeyle giderildi.
 
 ### Changed
 - **Onaylı optik enstrüman yerleşimi.** Tek pencere; üst çubukta dört Türkçe
@@ -70,6 +71,22 @@ düzeltmelerini bir araya getirir.
   tamamlanır.
 
 ### Fixed
+- **Dondurma nedeni flyout'ta görünür ve dürüst (`88c71c7`, `d43cf38`).**
+  `#freeze-note` gerçek nedeni metin olarak yazar; `.fx[data-freeze]` türü
+  `none`/`paused`/`locked`/`game`/`app`/`fullscreen`dir. "Bugün" duraklatması,
+  kullanıcı kilidi, işletim sistemi kilidi, korunan uygulama ve tam ekran kendi
+  gerçeğini söyler. `game` yalnız `isGenuineMediaApp` doğrularsa kullanılır;
+  keyfi engelli exe "oyun" sayılmaz. Oyun/video boost'u kapalıyken "dokunmuyor",
+  açıkken yalnız "%100'e ayarlanabilir" denir. Yoğun HDR/hata düzeninde not tek
+  satır nowrap ellipsis olur, tam metin `title`da kalır.
+- **Parlaklık yarışı dış yazımı ezmez (`c3b1d64`, `d43cf38`).** Tur içi
+  `brightness_get` revizyonu okumadan önce alınır ve yazımdan hemen önce
+  yeniden denetlenir; bekleyen tur sırasında flyout/kısayol yazdıysa okuma
+  bayattır — üzerine yazılmaz, "bilinen" değer ya da `skipReason` sayılmaz.
+  Kısayol bilinmeyen parlaklıktan adım atmaz; geçersiz/eksik `brightness_set`
+  onayı kayıt güncellemez; gerçek `0` onayı korunur; 00:00–01:30 dışında `0`
+  hedefi kelepçelenir. Genel "Geri al" log geri yükleme token'ını tüketmez;
+  20-20-20 bildirim damgası yalnız `notifyReady` sonrası vurulur.
 - **20-20-20 bildirimi 15 dakikada bir.** Aynı tür sistem bildirimi
   `shouldNotify` ile sınırlanır: 5 dk erteleme sonrası bant yeniden görünür ama
   OS bildirimi tekrarlamaz. Bildirim hazır değilken damga vurulmaz, pencere boşa

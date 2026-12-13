@@ -2,9 +2,10 @@
 
 ## v5.1.0 birleşik sürüm kapsamı (2026-12-13)
 
-- Sürüm ağacı `6b0115b`'de duruyor. `2382307` incelenmiş v5.1 adayını gerçek
-  tıklama QA dalıyla birleştirdi; `6b0115b` profil düzenleyicinin küçük
-  pencerede taşmasını ve Kontrol kartının düşen satır stillerini düzeltti.
+- Entegrasyon tamamlandı. Ürün ağacı `1c185f0`'da: `6b0115b` üzerine
+  `d43cf38` (kendisi `c3b1d64` üzerine) birleşti; `88c71c7`/`c3b1d64`/
+  `d43cf38` artık bu ağaçtadır. Sürüm ağacı `92128ef`, `1c185f0` ürününü
+  `9b834fc` sürüm dokümanlarıyla birleştirir.
 - Kapsam tek bir metadata işi değil, birleşik bir sürümdür: onaylı **optik
   enstrüman** arayüzü (U2: palet/şablon katmanı ve `scene.ts` emekli, dört
   Türkçe sekme, kadran/ray, gruplu Ayarlar), gerçek tıklama QA (Q1:
@@ -24,20 +25,33 @@
 - README/AGENTS onaylı **optik enstrüman** yönünde; README yayın bağlantısı
   sürüm-nötr `releases/latest` adresidir. Çalışma anında palet/şablon ve
   `scene.ts` yok, işlevsel OpenCode/Windows tema uygulaması korunuyor.
-- **Bekleyen entegrasyon:** `work/v51-freeze` dalındaki `88c71c7` (flyout'ta
-  görünür `#freeze-note` + `data-freeze` türü; keyfi exe "oyun" sayılmaz) ve
-  `c3b1d64` (tur içi okuma `writeRev` ile korunur; kısayol bilinmeyen
-  parlaklıktan yazmaz, gerçek 0 readback'i korur, gece dışı 0 hedefini
-  kelepçeler) bu ağaçta **yoktur**. Birleşirse kapsam genişler; birleşmeden
-  bunları v5.1 notu gibi sunma.
+- **Dondurma görünür ve dürüst (`88c71c7` + `d43cf38`).** Flyout'ta
+  `#freeze-note` gerçek nedeni metin olarak yazar; `.fx[data-freeze]` türü
+  `none|paused|locked|game|app|fullscreen`dir. Kilit, "Bugün" duraklatması,
+  korunan uygulama ve tam ekran kendi gerçeğini söyler; `game` yalnız
+  `isGenuineMediaApp` doğrularsa kullanılır, keyfi exe "oyun" sayılmaz.
+  Oyun/video boost'u kapalıyken "dokunmuyor", açıkken yalnız "%100'e
+  ayarlanabilir" denir. Yoğun HDR/hata düzeninde not tek satır nowrap
+  ellipsis kullanır, tam metin `title`da kalır; 340×420 QA'da alt satıra sızmaz.
+- **Parlaklık yarışı ve sahte sıfır (`c3b1d64` + `d43cf38`).** Tur içi
+  `brightness_get` revizyonu okumadan önce alınır ve yazımdan hemen önce
+  yeniden denetlenir; bekleyen tur sırasında flyout/kısayol yazdıysa sonuç
+  bayattır — üzerine yazılmaz, "bilinen" değer ya da `skipReason` sayılmaz.
+  Kısayol bilinmeyen parlaklıktan adım atmaz; geçersiz/eksik yazım onayı
+  kayıt güncellemez, gerçek `0` onayı korunur; 00:00–01:30 dışında `0` hedefi
+  kelepçelenir. Genel "Geri al" log temizleme token'ını tüketmez; 20-20-20
+  bildirim damgası yalnız `notifyReady` sonrası vurulur.
 - Eski 3.6.x Winget ağacı yayınlanmış metadata'dır. `latest.json` Git'te
   izlenmez; `.gitignore` kapsamındadır. `tools/release-manifest.mjs`, bu dosyayı
   gerçek imzalı NSIS kurulum paketi ve ona ait `.sig` dosyasından üretir;
   `latest.json` GitHub Release varlığı olarak yüklenir. İmzalı 5.1.0 paketleri
   hazır olmadan yeni manifest/hash/updater kaydı üretilmez.
-- Bu ağaçta yayın, tag veya push yapılmadı. Paketleme, imzalama, manifest
-  üretimi ve yayın ayrı kapıdır. README/HANDOFF/CHANGELOG yayın öncesi gerçeği
-  anlatır; "yayınlandı", "CI geçti" ya da "son smoke PASS" iddiası taşımaz.
+- **Doğrulama (ürün ağacı `1c185f0`):** `npm run verify` 163/163 geçti;
+  tarayıcı QA ile `qa:audit` (diagnostics + flyout) geçti; Rust 359 test geçti,
+  10 ignored. Bunlar yerel doğrulama kanıtıdır; yayın, imzalama, paketleme ve
+  native kurulum tamamlandı anlamına gelmez. Bu ağaçta yayın/tag/push yoktur;
+  CI'nın bu commit'te koştuğu iddia edilmez. Paketleme, imzalama, manifest
+  üretimi ve yayın ayrı kapıdır.
 
 ## ⚠️ KURAL (2026-10-26, acı deneyimle): ARAYÜZ GÖRMEDEN YAYIN YOK
 
