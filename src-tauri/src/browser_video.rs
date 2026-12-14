@@ -10,7 +10,7 @@
 //! hicbir hata `true` uretmez (fail-closed). Eslesme disinda hicbir baslik
 //! geri dondurulmez, gunluge dusulmez; basliklar yalniz bellekte karsilastirilir.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::core::HSTRING;
@@ -41,14 +41,49 @@ const MAX_SESSIONS: u32 = 32;
 /// IAsyncOperation bekleme adimi.
 const POLL_STEP: Duration = Duration::from_millis(10);
 
+/// Atomik olarak tek cagiran: spawn oncesi alinir, cagiran zaman asimina
+/// ugrayinca ya da cikinca birakilir. Ikinci cagri is kuyruga girmeden
+/// `false` doner.
 static PROBE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
-/// Bir prob aktifken gelen ikinci cagri `false` doner; sinir 1'dir.
-struct ProbeGuard;
+/// Spawn oncesi rezerve edilen isci izinlerinin ust siniri: tuk takilan
+/// bir iscinin yetim kalmasina izin verir ama ucuncu isciyi dogurmaz.
+const MAX_WORKERS: usize = 2;
+static WORKERS: AtomicUsize = AtomicUsize::new(0);
 
-impl Drop for ProbeGuard {
+/// Cagiran korumasi: dususte birakilir (zaman asimi cikisi dahil).
+struct CallerGuard;
+
+impl Drop for CallerGuard {
     fn drop(&mut self) {
         PROBE_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+/// Isci izni: isci gercekten donene kadar sayaci tutar (zaman asimi sonrasi
+/// yetim kalan isci dahil), dususte sayaci azaltir.
+struct WorkerPermit<'a> {
+    count: &'a AtomicUsize,
+}
+
+impl Drop for WorkerPermit<'_> {
+    fn drop(&mut self) {
+        self.count.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Sayac `MAX_WORKERS` altindaysa atomik rezerve eder; degilse `None`.
+fn try_reserve_worker(count: &AtomicUsize) -> Option<WorkerPermit<'_>> {
+    let mut current = count.load(Ordering::Acquire);
+    loop {
+        if current >= MAX_WORKERS {
+            return None;
+        }
+        match count.compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => return Some(WorkerPermit { count }),
+            Err(actual) => current = actual,
+        }
     }
 }
 
@@ -277,12 +312,13 @@ fn is_youtube_music(title: &str) -> bool {
 }
 
 /// Siki video-sitesi korroborasyonu: baslik ayrac bolumlerine ayrilir ve
-/// bolumlerden biri tam olarak `youtube` ya da `netflix` olmalidir (gevsek
+/// bolumlerden biri tam olarak `youtube`, `netflix`, `vimeo` ya da
+/// `twitch` olmalidir (gevsek
 /// altsicim gecmez: "YouTube hakkinda" basligi yetmez). Baslik tek basina
 /// hicbir zaman yeterli degildir; cagiran tarafindan oynayan/eslesen oturum
 /// zaten istenmis olmalidir.
 fn has_known_video_site(title: &str) -> bool {
-    const SITES: [&str; 2] = ["youtube", "netflix"];
+    const SITES: [&str; 4] = ["youtube", "netflix", "vimeo", "twitch"];
     let n = normalize_title(title);
     n.split(['-', '—', '–', '|'])
         .map(str::trim)
@@ -580,22 +616,24 @@ fn probe_blocking(requested_exe: &str) -> bool {
 }
 
 /// Async giris: UI parcacigini bloklamaz. Tum islem (senkron COM/properti
-/// cagrilari dahil) `PROBE_TIMEOUT` ile sinirlidir; tek ucus korumasi
-/// iscinin kendisindedir — zaman asimi sonrasi bile isci bitene kadar
-/// tutulur, dolayisiyla asiri isci birikmez ve yeni prob `false` doner.
-/// Hata -> `false`.
+/// cagrilari dahil) `PROBE_TIMEOUT` ile sinirlidir. Cagiran korumasi spawn
+/// oncesi atomik alinir ve cagiran donunce/zaman asiminda birakilir; isci
+/// izni de spawn oncesi rezerve edilir ve isci gercekten donene kadar
+/// tutulur. Boylece bir yetim isci sonrasi bir prob daha denenebilir ama
+/// ayni anda en fazla iki isci calisir; ucuncusu hic dogmaz. Hata -> `false`.
 pub async fn active(exe: String) -> bool {
     if supported_browser(&normalize_exe(&exe)).is_none() {
         return false;
     }
-    if PROBE_IN_FLIGHT.load(Ordering::Acquire) {
+    if PROBE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
         return false;
     }
+    let _caller = CallerGuard;
+    let Some(permit) = try_reserve_worker(&WORKERS) else {
+        return false;
+    };
     let worker = tauri::async_runtime::spawn_blocking(move || {
-        if PROBE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
-            return false;
-        }
-        let _guard = ProbeGuard;
+        let _permit = permit;
         probe_blocking(&exe)
     });
     match tokio::time::timeout(PROBE_TIMEOUT, worker).await {
@@ -946,6 +984,43 @@ mod tests {
         );
         assert_eq!(supported_browser("chrome"), None);
         assert_eq!(supported_browser("zen.exe.bak"), None);
+    }
+
+    #[test]
+    fn worker_permit_allows_one_orphan_but_never_third() {
+        // Global duruma dokunmadan yerel sayacla: iki izin gecer (biri
+        // yetim kalsa bile), ucuncusu asla; biri birakilinca yeniden dener.
+        let count = AtomicUsize::new(0);
+        let first = try_reserve_worker(&count);
+        assert!(first.is_some());
+        let second = try_reserve_worker(&count);
+        assert!(second.is_some());
+        assert!(try_reserve_worker(&count).is_none());
+
+        drop(first);
+        let third = try_reserve_worker(&count);
+        assert!(third.is_some());
+        assert!(try_reserve_worker(&count).is_none());
+    }
+
+    #[test]
+    fn music_type_accepts_strict_vimeo_and_twitch_segments() {
+        for tab in ["Ornek Video - Vimeo", "Ornek Yayin - Twitch"] {
+            let mut input = chrome_input();
+            input.tab_title = Some(tab.to_string());
+            input.sessions = vec![session(
+                CHROME_AUMID,
+                tab.split(" - ").next().unwrap_or(tab),
+                true,
+                PlaybackKind::Music,
+            )];
+            assert!(decide_browser_video_active(&input), "{tab}");
+        }
+        // Gevsek gecis yok: site adi bolumun tamami olmali.
+        assert!(has_known_video_site("Ornek - Vimeo"));
+        assert!(has_known_video_site("Ornek - Twitch"));
+        assert!(!has_known_video_site("Vimeoda ornek video"));
+        assert!(!has_known_video_site("Twitchde ornek yayin"));
     }
 
     /// Opsiyonel canli prob: yalniz boolean raporlar, hicbir sey acmaz.
