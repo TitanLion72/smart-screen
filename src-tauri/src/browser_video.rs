@@ -22,7 +22,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PROPVARIANT};
 use windows::Win32::System::Variant::{VT_BSTR, VT_LPWSTR};
-use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW, SM_CXSCREEN, SM_CYSCREEN,
@@ -49,6 +49,24 @@ struct ProbeGuard;
 impl Drop for ProbeGuard {
     fn drop(&mut self) {
         PROBE_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+/// WinRT/MTA baslatmasi; dususte dengelenir (her `RoInitialize` bir
+/// `RoUninitialize` ile kapanir, havuz parcacigi kirli kalmaz).
+struct RoGuard;
+
+impl RoGuard {
+    fn new() -> Option<Self> {
+        unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
+            .is_ok()
+            .then_some(Self)
+    }
+}
+
+impl Drop for RoGuard {
+    fn drop(&mut self) {
+        unsafe { RoUninitialize() }
     }
 }
 
@@ -167,16 +185,38 @@ fn normalize_title(title: &str) -> String {
         .join(" ")
 }
 
+/// Baslangictaki `(123)` bicimli okunmamis-sayi onekini soyar (YouTube
+/// sekme basliklarinda gorulur). Rakam disi icerik dokunulmadan kalir.
+fn strip_unread_count_prefix(title: &str) -> String {
+    let mut rest = title;
+    while let Some(inner) = rest.strip_prefix('(') {
+        let Some(end) = inner.find(')') else {
+            break;
+        };
+        let digits = &inner[..end];
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            break;
+        }
+        let after = inner[end + 1..].trim_start();
+        if after.is_empty() {
+            break;
+        }
+        rest = after;
+    }
+    rest.to_string()
+}
+
 /// Baslik sonundaki site/tarayici eklerini soyar (`... - YouTube -
 /// Google Chrome` -> `...`). Bilinmeyen ekler soyulmaz.
 fn title_candidates(title: &str) -> Vec<String> {
     const SEPARATORS: [&str; 4] = [" - ", " — ", " – ", " | "];
-    const SUFFIXES: [&str; 17] = [
+    const SUFFIXES: [&str; 18] = [
         "google chrome",
         "chrome",
         "mozilla firefox",
         "firefox",
         "zen browser",
+        "little zen",
         "zen",
         "youtube",
         "netflix",
@@ -195,7 +235,10 @@ fn title_candidates(title: &str) -> Vec<String> {
         return Vec::new();
     }
     let mut out = vec![full.clone()];
-    let mut current = full;
+    let mut current = strip_unread_count_prefix(&full);
+    if current != full {
+        out.push(current.clone());
+    }
     for _ in 0..4 {
         let mut stripped: Option<String> = None;
         for sep in SEPARATORS {
@@ -218,27 +261,14 @@ fn title_candidates(title: &str) -> Vec<String> {
     out
 }
 
-/// Medya basligi ile sekme basligi eslesiyor mu? Esitlik ya da (en az 3
-/// karakterli) icerme kabul edilir; bos baslik hicbir zaman eslesmez.
+/// Medya basligi ile sekme basligi eslesiyor mu? Yalniz normalize edilmis
+/// (ekler/oneksiz) adaylar arasinda birebir esitlik kabul edilir; altsicim
+/// icerme kabul edilmez. Bos baslik hicbir zaman eslesmez.
 fn titles_match(media_title: &str, tab_title: &str) -> bool {
-    let media = title_candidates(media_title);
     let tab = title_candidates(tab_title);
-    media.iter().any(|m| {
-        tab.iter().any(|t| {
-            if m.is_empty() || t.is_empty() {
-                return false;
-            }
-            if m == t {
-                return true;
-            }
-            let (short, long) = if m.chars().count() <= t.chars().count() {
-                (m, t)
-            } else {
-                (t, m)
-            };
-            short.chars().count() >= 3 && long.contains(short.as_str())
-        })
-    })
+    title_candidates(media_title)
+        .iter()
+        .any(|m| !m.is_empty() && tab.iter().any(|t| t == m))
 }
 
 fn is_youtube_music(title: &str) -> bool {
@@ -259,34 +289,33 @@ fn has_known_video_site(title: &str) -> bool {
         .any(|segment| SITES.contains(&segment))
 }
 
-/// Firefox tarzı 16 hex karakterlik karmasik AUMID mi (Zen yedegi)?
-fn is_hex_hash_aumid(aumid: &str) -> bool {
-    aumid.len() == 16 && aumid.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
 /// Oturum AUMID'i istenen tarayiciya uyuyor mu?
 ///
-/// Pencere AUMID'i okunabiliyorsa birebir eslesme sart (Chrome'da
-/// `Chrome`, Zen'de makineye ozel karmasik deger olabilir — asla elle
-/// yazilmaz). Okunamiyorsa Chrome `Chrome` bekler; Zen icin adinda
-/// zen/firefox/mozilla gecen ya da karmasik gorunen deger kabul edilir.
+/// Pencere AUMID'i okunabiliyorsa birebir eslesme sart (Zen'in 16-hex
+/// karmasik degeri asla elle yazilmaz, pencereden okunur). Tek istisna
+/// Chrome'un gozlenen cifti: oturum tam `Chrome`, pencere `Chrome` ya da
+/// `Chrome.<profil>` olabilir. Pencere kimligi yoksa Zen fail-closed
+/// kapanir; Chrome yalniz tam `Chrome` oturumuyla gecer.
 fn aumid_matches(kind: BrowserKind, session_aumid: &str, window_aumid: Option<&str>) -> bool {
     let session = session_aumid.trim();
     if session.is_empty() {
         return false;
     }
-    if let Some(window) = window_aumid.map(str::trim).filter(|w| !w.is_empty()) {
-        return session.eq_ignore_ascii_case(window);
+    let window = window_aumid.map(str::trim).filter(|w| !w.is_empty());
+    if let Some(w) = window {
+        if session.eq_ignore_ascii_case(w) {
+            return true;
+        }
     }
     match kind {
-        BrowserKind::Chrome => session.eq_ignore_ascii_case(CHROME_AUMID),
-        BrowserKind::Zen => {
-            let lower = session.to_lowercase();
-            lower.contains("zen")
-                || lower.contains("firefox")
-                || lower.contains("mozilla")
-                || is_hex_hash_aumid(session)
+        BrowserKind::Chrome => {
+            session.eq_ignore_ascii_case(CHROME_AUMID)
+                && window.is_none_or(|w| {
+                    w.eq_ignore_ascii_case(CHROME_AUMID) || w.to_lowercase().starts_with("chrome.")
+                })
         }
+        // Pencere kimligi olmadan Zen oturumu kanitlanamaz.
+        BrowserKind::Zen => false,
     }
 }
 
@@ -513,10 +542,11 @@ fn probe_blocking(requested_exe: &str) -> bool {
     let Some(kind) = supported_browser(&requested) else {
         return false;
     };
-    // Bu parcacik GSMTC + property store icin WinRT/MTA ister.
-    if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
+    // Bu parcacik GSMTC + property store icin WinRT/MTA ister; koruma
+    // prob boyunca tutulur ve dususte dengelenir.
+    let Some(_ro) = RoGuard::new() else {
         return false;
-    }
+    };
     let deadline = Instant::now() + PROBE_TIMEOUT;
     let before = capture_foreground();
     if before.hwnd == 0
@@ -549,19 +579,29 @@ fn probe_blocking(requested_exe: &str) -> bool {
     })
 }
 
-/// Async giris: UI parcacigini bloklamaz, ayni anda tek prob calisir,
-/// prob `spawn_blocking` uzerinde son tarihe bagli kosar. Hata -> `false`.
+/// Async giris: UI parcacigini bloklamaz. Tum islem (senkron COM/properti
+/// cagrilari dahil) `PROBE_TIMEOUT` ile sinirlidir; tek ucus korumasi
+/// iscinin kendisindedir — zaman asimi sonrasi bile isci bitene kadar
+/// tutulur, dolayisiyla asiri isci birikmez ve yeni prob `false` doner.
+/// Hata -> `false`.
 pub async fn active(exe: String) -> bool {
     if supported_browser(&normalize_exe(&exe)).is_none() {
         return false;
     }
-    if PROBE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+    if PROBE_IN_FLIGHT.load(Ordering::Acquire) {
         return false;
     }
-    let _guard = ProbeGuard;
-    tauri::async_runtime::spawn_blocking(move || probe_blocking(&exe))
-        .await
-        .unwrap_or(false)
+    let worker = tauri::async_runtime::spawn_blocking(move || {
+        if PROBE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        let _guard = ProbeGuard;
+        probe_blocking(&exe)
+    });
+    match tokio::time::timeout(PROBE_TIMEOUT, worker).await {
+        Ok(Ok(value)) => value,
+        Ok(Err(_)) | Err(_) => false,
+    }
 }
 
 #[cfg(test)]
@@ -632,25 +672,36 @@ mod tests {
     }
 
     #[test]
-    fn zen_fallback_without_window_aumid() {
+    fn zen_without_window_aumid_fails_closed() {
+        // Pencere kimligi yoksa hicbir Zen oturumu kanitlanamaz: ad
+        // eslesmesi de 16-hex bicimi de artik yeterli degil.
         let mut input = chrome_input();
         input.requested_exe = ZEN_EXE.to_string();
         input.foreground_exe = Some(ZEN_EXE.to_string());
         input.window_aumid = None;
-        input.sessions = vec![session(
-            "Zen",
-            "Ornek Video Basligi",
-            true,
-            PlaybackKind::Video,
-        )];
+        for aumid in ["Zen", "Firefox", "0123456789ABCDEF"] {
+            input.sessions = vec![session(
+                aumid,
+                "Ornek Video Basligi",
+                true,
+                PlaybackKind::Video,
+            )];
+            assert!(
+                !decide_browser_video_active(&input),
+                "{aumid} pencere kimligisiz kabul edilmemeli"
+            );
+        }
+    }
+
+    #[test]
+    fn chrome_profile_window_pairs_with_exact_chrome_session() {
+        // Gozlenen cift: pencere `Chrome.<profil>`, oturum tam `Chrome`.
+        let mut input = chrome_input();
+        input.window_aumid = Some("Chrome.SyntheticProfile".to_string());
         assert!(decide_browser_video_active(&input));
 
-        input.sessions = vec![session(
-            "Chrome",
-            "Ornek Video Basligi",
-            true,
-            PlaybackKind::Video,
-        )];
+        // Noktasiz onek ayni cift sayilmaz.
+        input.window_aumid = Some("ChromeSynthetic".to_string());
         assert!(!decide_browser_video_active(&input));
     }
 
@@ -813,10 +864,10 @@ mod tests {
         let mut input = chrome_input();
         input.requested_exe = ZEN_EXE.to_string();
         input.foreground_exe = Some(ZEN_EXE.to_string());
-        input.window_aumid = None;
-        input.tab_title = Some("Ornek Video Basligi — Mozilla Firefox".to_string());
+        input.window_aumid = Some("0123456789ABCDEF".to_string());
+        input.tab_title = Some("Ornek Video Basligi - Little Zen".to_string());
         input.sessions = vec![session(
-            "Zen",
+            "0123456789ABCDEF",
             "Ornek Video Basligi",
             true,
             PlaybackKind::Video,
@@ -825,11 +876,40 @@ mod tests {
     }
 
     #[test]
-    fn title_matching_rejects_empty_and_tiny() {
+    fn zen_music_type_with_strict_sites_is_active() {
+        // Zen de gercek videoda `Music` bildiriyor: siki YouTube ve
+        // Netflix bolumu ikisinde de gecer, ikisi de pencere AUMID'i ister.
+        for tab in [
+            "Ornek Video Basligi - YouTube - Little Zen",
+            "Ornek Video Basligi - Netflix - Little Zen",
+        ] {
+            let mut input = chrome_input();
+            input.requested_exe = ZEN_EXE.to_string();
+            input.foreground_exe = Some(ZEN_EXE.to_string());
+            input.window_aumid = Some("0123456789ABCDEF".to_string());
+            input.tab_title = Some(tab.to_string());
+            input.sessions = vec![session(
+                "0123456789ABCDEF",
+                "Ornek Video Basligi",
+                true,
+                PlaybackKind::Music,
+            )];
+            assert!(decide_browser_video_active(&input), "{tab}");
+        }
+    }
+
+    #[test]
+    fn title_matching_is_equality_only() {
         assert!(!titles_match("", "Ornek Video"));
         assert!(!titles_match("Ornek Video", ""));
         assert!(!titles_match("ab", "xyzabq"));
+        // Altsicim artik gecmez: ayni parca farkli baslikta reddedilir.
+        assert!(!titles_match("Ornek Video", "Bambaska Ornek Video Baslik"));
+        assert!(!titles_match("Ornek Video Baslik", "Ornek"));
         assert!(titles_match("Ornek Video", "Ornek Video - YouTube"));
+        // (123) okunmamis-sayi onezi esitligi bozmaz.
+        assert!(titles_match("Ornek Video", "(123) Ornek Video - YouTube"));
+        assert!(titles_match("(42) Ornek Video", "Ornek Video"));
     }
 
     #[test]
@@ -869,7 +949,8 @@ mod tests {
     }
 
     /// Opsiyonel canli prob: yalniz boolean raporlar, hicbir sey acmaz.
-    /// Calistirma: `cargo test browser_video live -- --ignored --nocapture`
+    /// Calistirma (src-tauri icinden):
+    /// `cargo test live_probe -- --ignored --nocapture`
     #[test]
     #[ignore = "canli prob: tarayicida tam ekran video oynarken elle calistirin"]
     fn live_probe_prints_only_boolean() {
