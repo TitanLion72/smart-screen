@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>smart-screen — when the room goes dark, the screen follows</title>
+<title>smart-screen — a display that follows the light</title>
 <meta name="description" content="A Windows tray app. It measures ambient light with the camera and adjusts screen brightness and warmth. It leaves games, video and the lock screen alone.">
 <link rel="canonical" href="https://titanlion72.github.io/smart-screen/en/">
 <link rel="alternate" hreflang="tr" href="https://titanlion72.github.io/smart-screen/">
 <link rel="alternate" hreflang="en" href="https://titanlion72.github.io/smart-screen/en/">
 <link rel="alternate" hreflang="x-default" href="https://titanlion72.github.io/smart-screen/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="smart-screen — when the room goes dark, the screen follows">
+<meta property="og:title" content="smart-screen — a display that follows the light">
 <meta property="og:description" content="A Windows tray app. It measures ambient light with the camera and adjusts screen brightness and warmth. It leaves games, video and the lock screen alone.">
-<meta property="og:image" content="https://titanlion72.github.io/smart-screen/og.png">
-<meta property="og:image:alt" content="A single light in a dark room: the smart-screen status display">
+<meta property="og:image" content="https://titanlion72.github.io/smart-screen/assets/shots/hero.webp">
+<meta property="og:image:alt" content="The status screen in the smart-screen app">
 <meta property="og:url" content="https://titanlion72.github.io/smart-screen/en/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
@@ -25,17 +25,17 @@
 <header class="topbar" id="topbar">
   <div class="wrap topbar-in">
     <a class="brand" href="./"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-<rect x="2.5" y="5.5" width="19" height="12.5" rx="2" stroke="currentColor" stroke-width="1.6"/>
-<path d="M1 21h22" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".5"/>
-<path d="M7.5 11.75h9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>smart-screen</a>
+<rect x="2" y="3.5" width="20" height="15.5" rx="3" stroke="currentColor" stroke-width="1.5"/>
+<path d="M7.5 13.5a4.5 4.5 0 0 1 9 0M12 13.5l2-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M8 22h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>smart-screen</a>
     <nav class="nav" aria-label="Main navigation">
-      <a href="#stops">Across the day</a>
-        <a href="#features">What it does</a>
-        <a href="#faq">Questions</a>
+      <a href="#stops">Warmth</a>
+        <a href="#features">Features</a>
+        <a href="#faq">FAQ</a>
     </nav>
     <div class="topbar-end">
       <a class="lang" href="../" hreflang="tr" lang="tr">Türkçe</a>
-      <a class="btn" href="https://github.com/TitanLion72/smart-screen/releases/latest">Download <span class="ver">3.9.1</span></a>
+      <a class="btn btn-quiet" href="https://github.com/TitanLion72/smart-screen/releases/latest">Download</a>
     </div>
   </div>
 </header>
@@ -43,112 +43,118 @@
 <main>
   <section class="hero">
     <div class="wrap hero-in">
-      <h1>When the room goes dark, the screen should too.</h1>
-      <p class="lead">The camera measures ambient light. Brightness and warmth follow that reading, so a white page at midnight does not stab your eyes.</p>
-
-      <div class="hero-actions">
-        <a class="btn btn-lg" href="https://github.com/TitanLion72/smart-screen/releases/latest">Download for Windows · 3.9.1</a>
-        <a class="btn btn-quiet btn-lg" href="https://github.com/TitanLion72/smart-screen">Source code</a>
-      </div>
-
-      <ul class="trust">
+      <div class="hero-copy">
+        <h1>A screen that follows the light.</h1>
+        <p class="lead">smart-screen adjusts your Windows display’s brightness and warmth to the light in the room and the time of day. If the camera is unavailable, it uses the clock.</p>
+        <div class="hero-actions">
+          <a class="btn btn-lg" href="https://github.com/TitanLion72/smart-screen/releases/latest">Download for Windows<svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3"/></svg></a>
+          <a class="btn btn-quiet btn-lg" href="https://github.com/TitanLion72/smart-screen">Source code</a>
+        </div>
+        <ul class="trust" role="list">
           <li>Camera frames are never written to disk</li>
           <li>No account</li>
           <li>No telemetry</li>
           <li>GPL-3.0</li>
-      </ul>
-
-      <div class="stage">
-        <div class="screen" id="hero-screen" data-brightness="55">
-          <img src="../assets/shots/hero.webp" alt="Status screen: 38% brightness, mode badge and the warmth curve across the day" width="1634" height="664" fetchpriority="high" decoding="async">
-        </div>
-        <p class="screen-note">The status screen. The warmth curve runs across the day; brightness sits on the left.</p>
+        </ul>
       </div>
 
-      <dl class="readout" id="readout">
-        <div><dt>now</dt><dd id="now-time">21:04</dd></div>
-        <div><dt>warmth</dt><dd id="now-warmth">%55</dd></div>
-        <div><dt>color temperature</dt><dd id="now-kelvin">4600 K</dd></div>
-      </dl>
+      <figure class="stage">
+        <div class="screen" id="hero-screen">
+          <img src="../assets/shots/hero.webp" alt="The brightness dial shows 51% applied, a 54% target and the latest automatic adjustment." width="1384" height="1038" fetchpriority="high" decoding="async">
+        </div>
+        <figcaption class="screen-note">Status screen, v5.1.1</figcaption>
+      </figure>
     </div>
   </section>
 
   <section class="wrap stops" id="stops" aria-labelledby="h-stops">
     <div class="section-head">
-      <h2 id="h-stops">What changes across the day</h2>
-      <p class="lead">The same day at four hours. Values are computed with default settings.</p>
+      <h2 id="h-stops">How warmth changes through the day</h2>
+      <p class="lead">This example uses the clock and the default warmth setting. It doesn’t measure your room or read your display.</p>
     </div>
-    <div class="stops-curve" aria-hidden="true">
-      <svg viewBox="0 0 1200 120" preserveAspectRatio="none">
-        <path class="stops-path" d="M 0.0 50.6 C 6.3 50.6, 6.3 50.6, 12.5 50.6 C 18.8 50.6, 18.8 50.6, 25.0 50.6 C 31.3 50.6, 31.3 50.6, 37.5 50.6 C 43.8 50.6, 43.8 50.6, 50.0 50.6 C 56.3 50.6, 56.3 50.6, 62.5 50.6 C 68.8 50.6, 68.8 50.6, 75.0 50.6 C 81.3 50.6, 81.3 50.6, 87.5 50.6 C 93.8 50.6, 93.8 50.6, 100.0 50.6 C 106.3 50.6, 106.3 50.6, 112.5 50.6 C 118.8 50.6, 118.8 50.6, 125.0 50.6 C 131.3 50.6, 131.3 50.6, 137.5 50.6 C 143.8 50.6, 143.8 50.6, 150.0 50.6 C 156.3 50.6, 156.3 50.6, 162.5 50.6 C 168.8 50.6, 168.8 50.6, 175.0 50.6 C 181.3 50.6, 181.3 50.6, 187.5 50.6 C 193.8 50.6, 193.8 50.6, 200.0 50.6 C 206.3 50.6, 206.3 50.6, 212.5 50.6 C 218.8 50.6, 218.8 50.6, 225.0 50.6 C 231.3 50.6, 231.3 50.6, 237.5 50.6 C 243.8 50.6, 243.8 50.6, 250.0 50.6 C 256.3 50.6, 256.3 55.0, 262.5 55.0 C 268.8 55.0, 268.8 64.0, 275.0 64.0 C 281.3 64.0, 281.3 71.8, 287.5 71.8 C 293.8 71.8, 293.8 76.3, 300.0 76.3 C 306.3 76.3, 306.3 80.8, 312.5 80.8 C 318.8 80.8, 318.8 89.8, 325.0 89.8 C 331.3 89.8, 331.3 98.7, 337.5 98.7 C 343.8 98.7, 343.8 103.2, 350.0 103.2 C 356.3 103.2, 356.3 105.4, 362.5 105.4 C 368.8 105.4, 368.8 111.0, 375.0 111.0 C 381.3 111.0, 381.3 117.8, 387.5 117.8 C 393.8 117.8, 393.8 120.0, 400.0 120.0 C 406.3 120.0, 406.3 120.0, 412.5 120.0 C 418.8 120.0, 418.8 120.0, 425.0 120.0 C 431.3 120.0, 431.3 120.0, 437.5 120.0 C 443.8 120.0, 443.8 120.0, 450.0 120.0 C 456.3 120.0, 456.3 120.0, 462.5 120.0 C 468.8 120.0, 468.8 120.0, 475.0 120.0 C 481.3 120.0, 481.3 120.0, 487.5 120.0 C 493.8 120.0, 493.8 120.0, 500.0 120.0 C 506.3 120.0, 506.3 120.0, 512.5 120.0 C 518.8 120.0, 518.8 120.0, 525.0 120.0 C 531.3 120.0, 531.3 120.0, 537.5 120.0 C 543.8 120.0, 543.8 120.0, 550.0 120.0 C 556.3 120.0, 556.3 120.0, 562.5 120.0 C 568.8 120.0, 568.8 120.0, 575.0 120.0 C 581.3 120.0, 581.3 120.0, 587.5 120.0 C 593.8 120.0, 593.8 120.0, 600.0 120.0 C 606.3 120.0, 606.3 120.0, 612.5 120.0 C 618.8 120.0, 618.8 120.0, 625.0 120.0 C 631.3 120.0, 631.3 120.0, 637.5 120.0 C 643.8 120.0, 643.8 120.0, 650.0 120.0 C 656.3 120.0, 656.3 120.0, 662.5 120.0 C 668.8 120.0, 668.8 120.0, 675.0 120.0 C 681.3 120.0, 681.3 120.0, 687.5 120.0 C 693.8 120.0, 693.8 120.0, 700.0 120.0 C 706.3 120.0, 706.3 120.0, 712.5 120.0 C 718.8 120.0, 718.8 120.0, 725.0 120.0 C 731.3 120.0, 731.3 120.0, 737.5 120.0 C 743.8 120.0, 743.8 120.0, 750.0 120.0 C 756.3 120.0, 756.3 118.9, 762.5 118.9 C 768.8 118.9, 768.8 117.8, 775.0 117.8 C 781.3 117.8, 781.3 114.4, 787.5 114.4 C 793.8 114.4, 793.8 111.0, 800.0 111.0 C 806.3 111.0, 806.3 107.7, 812.5 107.7 C 818.8 107.7, 818.8 105.4, 825.0 105.4 C 831.3 105.4, 831.3 103.2, 837.5 103.2 C 843.8 103.2, 843.8 103.2, 850.0 103.2 C 856.3 103.2, 856.3 102.1, 862.5 102.1 C 868.8 102.1, 868.8 98.7, 875.0 98.7 C 881.3 98.7, 881.3 94.2, 887.5 94.2 C 893.8 94.2, 893.8 89.8, 900.0 89.8 C 906.3 89.8, 906.3 84.2, 912.5 84.2 C 918.8 84.2, 918.8 80.8, 925.0 80.8 C 931.3 80.8, 931.3 77.4, 937.5 77.4 C 943.8 77.4, 943.8 76.3, 950.0 76.3 C 956.3 76.3, 956.3 75.2, 962.5 75.2 C 968.8 75.2, 968.8 73.0, 975.0 73.0 C 981.3 73.0, 981.3 70.7, 987.5 70.7 C 993.8 70.7, 993.8 67.4, 1000.0 67.4 C 1006.3 67.4, 1006.3 64.0, 1012.5 64.0 C 1018.8 64.0, 1018.8 61.8, 1025.0 61.8 C 1031.3 61.8, 1031.3 59.5, 1037.5 59.5 C 1043.8 59.5, 1043.8 58.4, 1050.0 58.4 C 1056.3 58.4, 1056.3 58.4, 1062.5 58.4 C 1068.8 58.4, 1068.8 57.3, 1075.0 57.3 C 1081.3 57.3, 1081.3 56.2, 1087.5 56.2 C 1093.8 56.2, 1093.8 55.0, 1100.0 55.0 C 1106.3 55.0, 1106.3 53.9, 1112.5 53.9 C 1118.8 53.9, 1118.8 51.7, 1125.0 51.7 C 1131.3 51.7, 1131.3 51.7, 1137.5 51.7 C 1143.8 51.7, 1143.8 50.6, 1150.0 50.6 C 1156.3 50.6, 1156.3 50.6, 1162.5 50.6 C 1168.8 50.6, 1168.8 50.6, 1175.0 50.6 C 1181.3 50.6, 1181.3 50.6, 1187.5 50.6 C 1193.8 50.6, 1193.8 50.6, 1200.0 50.6" fill="none"></path>
-        <circle class="stops-dot" id="stops-dot" r="4.5" cx="0" cy="0" opacity="0"></circle>
-      </svg>
-    </div>    <ol class="stop-list">
+    <div class="simulator">
+      <dl class="readout">
+        <div><dt>Example time</dt><dd id="now-time">21:04</dd></div>
+        <div><dt>Warmth strength</dt><dd id="now-warmth">55%</dd></div>
+        <div><dt>Approx. color temperature</dt><dd id="now-kelvin">4600 K</dd></div>
+      </dl>
+      <div class="stops-curve" aria-hidden="true">
+        <svg viewBox="0 0 1200 120" preserveAspectRatio="none">
+          <path class="stops-guide" d="M 0 120 H 1200 M 300 0 V 120 M 600 0 V 120 M 900 0 V 120" fill="none"></path>
+          <path class="stops-path" d="M 0.0 50.6 C 6.3 50.6, 6.3 50.6, 12.5 50.6 C 18.8 50.6, 18.8 50.6, 25.0 50.6 C 31.3 50.6, 31.3 50.6, 37.5 50.6 C 43.8 50.6, 43.8 50.6, 50.0 50.6 C 56.3 50.6, 56.3 50.6, 62.5 50.6 C 68.8 50.6, 68.8 50.6, 75.0 50.6 C 81.3 50.6, 81.3 50.6, 87.5 50.6 C 93.8 50.6, 93.8 50.6, 100.0 50.6 C 106.3 50.6, 106.3 50.6, 112.5 50.6 C 118.8 50.6, 118.8 50.6, 125.0 50.6 C 131.3 50.6, 131.3 50.6, 137.5 50.6 C 143.8 50.6, 143.8 50.6, 150.0 50.6 C 156.3 50.6, 156.3 50.6, 162.5 50.6 C 168.8 50.6, 168.8 50.6, 175.0 50.6 C 181.3 50.6, 181.3 50.6, 187.5 50.6 C 193.8 50.6, 193.8 50.6, 200.0 50.6 C 206.3 50.6, 206.3 50.6, 212.5 50.6 C 218.8 50.6, 218.8 50.6, 225.0 50.6 C 231.3 50.6, 231.3 50.6, 237.5 50.6 C 243.8 50.6, 243.8 50.6, 250.0 50.6 C 256.3 50.6, 256.3 55.0, 262.5 55.0 C 268.8 55.0, 268.8 64.0, 275.0 64.0 C 281.3 64.0, 281.3 71.8, 287.5 71.8 C 293.8 71.8, 293.8 76.3, 300.0 76.3 C 306.3 76.3, 306.3 80.8, 312.5 80.8 C 318.8 80.8, 318.8 89.8, 325.0 89.8 C 331.3 89.8, 331.3 98.7, 337.5 98.7 C 343.8 98.7, 343.8 103.2, 350.0 103.2 C 356.3 103.2, 356.3 105.4, 362.5 105.4 C 368.8 105.4, 368.8 111.0, 375.0 111.0 C 381.3 111.0, 381.3 117.8, 387.5 117.8 C 393.8 117.8, 393.8 120.0, 400.0 120.0 C 406.3 120.0, 406.3 120.0, 412.5 120.0 C 418.8 120.0, 418.8 120.0, 425.0 120.0 C 431.3 120.0, 431.3 120.0, 437.5 120.0 C 443.8 120.0, 443.8 120.0, 450.0 120.0 C 456.3 120.0, 456.3 120.0, 462.5 120.0 C 468.8 120.0, 468.8 120.0, 475.0 120.0 C 481.3 120.0, 481.3 120.0, 487.5 120.0 C 493.8 120.0, 493.8 120.0, 500.0 120.0 C 506.3 120.0, 506.3 120.0, 512.5 120.0 C 518.8 120.0, 518.8 120.0, 525.0 120.0 C 531.3 120.0, 531.3 120.0, 537.5 120.0 C 543.8 120.0, 543.8 120.0, 550.0 120.0 C 556.3 120.0, 556.3 120.0, 562.5 120.0 C 568.8 120.0, 568.8 120.0, 575.0 120.0 C 581.3 120.0, 581.3 120.0, 587.5 120.0 C 593.8 120.0, 593.8 120.0, 600.0 120.0 C 606.3 120.0, 606.3 120.0, 612.5 120.0 C 618.8 120.0, 618.8 120.0, 625.0 120.0 C 631.3 120.0, 631.3 120.0, 637.5 120.0 C 643.8 120.0, 643.8 120.0, 650.0 120.0 C 656.3 120.0, 656.3 120.0, 662.5 120.0 C 668.8 120.0, 668.8 120.0, 675.0 120.0 C 681.3 120.0, 681.3 120.0, 687.5 120.0 C 693.8 120.0, 693.8 120.0, 700.0 120.0 C 706.3 120.0, 706.3 120.0, 712.5 120.0 C 718.8 120.0, 718.8 120.0, 725.0 120.0 C 731.3 120.0, 731.3 120.0, 737.5 120.0 C 743.8 120.0, 743.8 120.0, 750.0 120.0 C 756.3 120.0, 756.3 118.9, 762.5 118.9 C 768.8 118.9, 768.8 117.8, 775.0 117.8 C 781.3 117.8, 781.3 114.4, 787.5 114.4 C 793.8 114.4, 793.8 111.0, 800.0 111.0 C 806.3 111.0, 806.3 107.7, 812.5 107.7 C 818.8 107.7, 818.8 105.4, 825.0 105.4 C 831.3 105.4, 831.3 103.2, 837.5 103.2 C 843.8 103.2, 843.8 103.2, 850.0 103.2 C 856.3 103.2, 856.3 102.1, 862.5 102.1 C 868.8 102.1, 868.8 98.7, 875.0 98.7 C 881.3 98.7, 881.3 94.2, 887.5 94.2 C 893.8 94.2, 893.8 89.8, 900.0 89.8 C 906.3 89.8, 906.3 84.2, 912.5 84.2 C 918.8 84.2, 918.8 80.8, 925.0 80.8 C 931.3 80.8, 931.3 77.4, 937.5 77.4 C 943.8 77.4, 943.8 76.3, 950.0 76.3 C 956.3 76.3, 956.3 75.2, 962.5 75.2 C 968.8 75.2, 968.8 73.0, 975.0 73.0 C 981.3 73.0, 981.3 70.7, 987.5 70.7 C 993.8 70.7, 993.8 67.4, 1000.0 67.4 C 1006.3 67.4, 1006.3 64.0, 1012.5 64.0 C 1018.8 64.0, 1018.8 61.8, 1025.0 61.8 C 1031.3 61.8, 1031.3 59.5, 1037.5 59.5 C 1043.8 59.5, 1043.8 58.4, 1050.0 58.4 C 1056.3 58.4, 1056.3 58.4, 1062.5 58.4 C 1068.8 58.4, 1068.8 57.3, 1075.0 57.3 C 1081.3 57.3, 1081.3 56.2, 1087.5 56.2 C 1093.8 56.2, 1093.8 55.0, 1100.0 55.0 C 1106.3 55.0, 1106.3 53.9, 1112.5 53.9 C 1118.8 53.9, 1118.8 51.7, 1125.0 51.7 C 1131.3 51.7, 1131.3 51.7, 1137.5 51.7 C 1143.8 51.7, 1143.8 50.6, 1150.0 50.6 C 1156.3 50.6, 1156.3 50.6, 1162.5 50.6 C 1168.8 50.6, 1168.8 50.6, 1175.0 50.6 C 1181.3 50.6, 1181.3 50.6, 1187.5 50.6 C 1193.8 50.6, 1193.8 50.6, 1200.0 50.6" fill="none"></path>
+          <circle class="stops-dot" id="stops-dot" r="2" cx="1053.3333333333333" cy="58.39999999999999" opacity="1"></circle>
+        </svg>
+        <div class="stops-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      </div>
+      <div class="sim-controls" id="sim-controls" hidden>
+        <div class="sim-input">
+          <label for="sim-time">Choose a time of day</label>
+          <input id="sim-time" type="range" min="0" max="1439" value="1264" aria-valuetext="21:04" aria-describedby="now-warmth now-kelvin">
+        </div>
+        <button class="btn btn-quiet" id="sim-reset" type="button">Use local time</button>
+      </div>
+    </div>
+    <ol class="stop-list" role="list">
         <li class="stop">
-          <time datetime="2026-01-01T06:00:00">06:00</time>
-          <h3>As the curtain opens</h3>
-          <p>Low light keeps brightness low. Warmth strength reaches 39%; the screen starts soft.</p>
+          <time datetime="06:00">06:00</time>
+          <h3>Morning</h3>
+          <p>Warmth eases down to 39% as the day begins.</p>
         </li>
         <li class="stop">
-          <time datetime="2026-01-01T12:00:00">12:00</time>
+          <time datetime="12:00">12:00</time>
           <h3>Daylight</h3>
-          <p>The curve drops to zero and warmth switches off. Colors stay at 6500 K while brightness nears its daytime ceiling.</p>
+          <p>At midday, the clock-based curve adds no warmth: 0%.</p>
         </li>
         <li class="stop">
-          <time datetime="2026-01-01T18:00:00">18:00</time>
-          <h3>The tone warms</h3>
-          <p>Strength climbs to 27%. Colors shift warm without dimming the screen.</p>
+          <time datetime="18:00">18:00</time>
+          <h3>Evening</h3>
+          <p>Warmth returns and reaches 27%.</p>
         </li>
-        <li class="stop now">
-          <time datetime="2026-01-01T23:00:00">23:00</time>
-          <h3>The night ceiling</h3>
-          <p>The curve reaches 88% and the cap applies 62%. The screen stays dark but readable.</p>
+        <li class="stop">
+          <time datetime="23:00">23:00</time>
+          <h3>Night</h3>
+          <p>With the default setting, warmth reaches 62%.</p>
         </li>
     </ol>
-    <dl class="stats">
-      <div><dt>night ceiling</dt><dd data-count="62" data-suffix="%">%62</dd></div>
-      <div><dt>night color</dt><dd data-count="4300" data-space="1">4300 K</dd></div>
-      <div><dt>idle return</dt><dd data-count="3.5" data-decimal="1" data-suffix=" sn">3,5 sn</dd></div>
-    </dl>
   </section>
 
   <section class="wrap gallery" id="gallery" aria-labelledby="h-gallery">
     <div class="section-head">
-      <h2 id="h-gallery">The screens themselves</h2>
-      <p class="lead">These are not marketing renders. They are the app&#39;s own screens.</p>
+      <h2 id="h-gallery">Inside the app</h2>
+      <p class="lead">Select any screenshot to open it at full size.</p>
     </div>
     <div class="shot-grid">
-      <figure class="shot wide">
-        <img src="../assets/shots/overview.webp" alt="The whole status page: brightness card, day curve and monitor list" width="2750" height="1592" loading="lazy" decoding="async">
-        <figcaption>The status page: current brightness, mode and the monitors below.</figcaption>
+      <figure class="shot">
+        <a href="../assets/shots/overview.webp"><img src="../assets/shots/overview.webp" alt="Status page with the brightness dial and monitor list" width="2560" height="2632" loading="lazy" decoding="async"></a>
+        <figcaption>Status: dial, automatic settings and monitors.</figcaption>
       </figure>
       <figure class="shot">
-        <img src="../assets/shots/monitors.webp" alt="Monitor list: internal panel and two external displays, one with a DDC/CI error" width="1168" height="658" loading="lazy" decoding="async">
-        <figcaption>Monitors: the internal panel and two external displays.</figcaption>
+        <a href="../assets/shots/monitors.webp"><img src="../assets/shots/monitors.webp" alt="Monitor list showing per-display brightness and connection status" width="1552" height="578" loading="lazy" decoding="async"></a>
+        <figcaption>Built-in and external monitors.</figcaption>
       </figure>
       <figure class="shot">
-        <img src="../assets/shots/warmth.webp" alt="Warmth card: strength slider, night ceiling line and Kelvin picker" width="1854" height="1100" loading="lazy" decoding="async">
-        <figcaption>Warmth: strength, night ceiling and the Kelvin picker.</figcaption>
+        <a href="../assets/shots/warmth.webp"><img src="../assets/shots/warmth.webp" alt="Display settings with warmth and Kelvin controls" width="1508" height="1018" loading="lazy" decoding="async"></a>
+        <figcaption>Warmth and color temperature settings.</figcaption>
       </figure>
       <figure class="shot">
-        <img src="../assets/shots/contrast.webp" alt="Contrast audit list: theme rows, ratios and AA/FAIL badges" width="2880" height="1720" loading="lazy" decoding="async">
-        <figcaption>Contrast audit: every theme is measured, unreadable ones are flagged.</figcaption>
+        <a href="../assets/shots/contrast.webp"><img src="../assets/shots/contrast.webp" alt="Contrast check listing themes, readability ratios and results" width="1468" height="490" loading="lazy" decoding="async"></a>
+        <figcaption>Contrast check for OpenCode themes.</figcaption>
       </figure>
       <figure class="shot">
-        <img src="../assets/shots/profiles.webp" alt="Profile cards: each profile shows mode, source and brightness offset" width="1224" height="688" loading="lazy" decoding="async">
-        <figcaption>Profiles: they can bind to apps. Three in the free build.</figcaption>
+        <a href="../assets/shots/profiles.webp"><img src="../assets/shots/profiles.webp" alt="Profiles page with saved profiles and the editing area" width="1552" height="620" loading="lazy" decoding="async"></a>
+        <figcaption>Saved profiles for different tasks.</figcaption>
       </figure>
       <figure class="shot">
-        <img src="../assets/shots/themes.webp" alt="Theme picker: palette chips with color strips" width="2566" height="1444" loading="lazy" decoding="async">
-        <figcaption>Themes: twelve palettes, each shown with a background, text and accent strip.</figcaption>
+        <a href="../assets/shots/themes.webp"><img src="../assets/shots/themes.webp" alt="OpenCode theme selection with color previews in Settings" width="1468" height="306" loading="lazy" decoding="async"></a>
+        <figcaption>OpenCode themes with color previews.</figcaption>
       </figure>
       <figure class="shot">
-        <img src="../assets/shots/history.webp" alt="History screen: measurement records on a timeline" width="848" height="520" loading="lazy" decoding="async">
-        <figcaption>History: what each tick did, hour by hour.</figcaption>
+        <a href="../assets/shots/history.webp"><img src="../assets/shots/history.webp" alt="History screen showing a brightness chart and activity timeline" width="1916" height="1360" loading="lazy" decoding="async"></a>
+        <figcaption>A history of the app’s decisions.</figcaption>
       </figure>
-      <figure class="shot wide">
-        <img src="../assets/shots/diagnostics.webp" alt="Diagnostics card: check rows with status badges" width="2730" height="1280" loading="lazy" decoding="async">
-        <figcaption>Diagnostics: camera, HDR, DDC/CI and permissions on one list.</figcaption>
+      <figure class="shot">
+        <a href="../assets/shots/diagnostics.webp"><img src="../assets/shots/diagnostics.webp" alt="Diagnostics card: check rows with status badges" width="1508" height="692" loading="lazy" decoding="async"></a>
+        <figcaption>Camera and monitor diagnostics.</figcaption>
       </figure>
     </div>
   </section>
@@ -156,25 +162,25 @@
   <section class="wrap bounds" id="bounds" aria-labelledby="h-bounds">
     <div class="section-head">
       <h2 id="h-bounds">What it leaves alone</h2>
-      <p class="lead">The rules always win; not even a bound profile can override them.</p>
+      <p class="lead">Lock, pause and protection rules take priority over automatic settings.</p>
     </div>
     <div class="bound-cols">
       <div>
-        <h3>Touches</h3>
+        <h3>When automation is on</h3>
         <ul class="touch">
-          <li>With no pause and the screen on, it adjusts brightness.</li>
-          <li>With warmth off, it does not touch color balance.</li>
-          <li>If one monitor refuses DDC/CI, it skips that one and drives the others.</li>
+          <li>Adjusts brightness to the light and time of day.</li>
+          <li>Controls warmth separately and restores calibration when you turn warmth off.</li>
+          <li>Shows the brightness target and the reason for it on the status screen.</li>
         </ul>
       </div>
       <div>
-        <h3>Leaves alone</h3>
+        <h3>When it waits by default</h3>
         <ul class="untouch">
-          <li>A game in the foreground freezes the tick.</li>
-          <li>A video player in the foreground freezes the tick.</li>
-          <li>Any other fullscreen app stops it.</li>
-          <li>A PDF reader in the foreground freezes the tick.</li>
-          <li>While the screen is locked, nothing is written.</li>
+          <li>A game is in the foreground.</li>
+          <li>A video player is in the foreground.</li>
+          <li>A full-screen app isn’t on the allowlist.</li>
+          <li>A PDF reader is in the foreground.</li>
+          <li>The screen is locked or you’ve paused automation.</li>
         </ul>
       </div>
     </div>
@@ -182,63 +188,63 @@
 
   <section class="wrap features" id="features" aria-labelledby="h-features">
     <div class="section-head">
-      <h2 id="h-features">Seven things it does</h2>
-      <p class="lead">All in one tick, once a minute. No extra service, no extra process.</p>
+      <h2 id="h-features">How it manages your display</h2>
+      <p class="lead">Manage automation, switch profiles or adjust brightness from the Windows system tray.</p>
     </div>
     <ul class="feature-list">
       <li class="feature">
         <h3>Reads the light with the camera</h3>
-        <p>Each frame yields only average brightness and tone. If the camera is busy it falls back to the clock.</p>
+        <p>It calculates average light and tone on your device and uses the clock when no fresh camera reading is available.</p>
       </li>
       <li class="feature">
-        <h3>Day curve and night ceiling</h3>
-        <p>Strength is computed from 11 anchor points. The peak is 88% at 23:00; the cap applies 62%.</p>
+        <h3>Night brightness limit</h3>
+        <p>Set an upper limit for brightness at night, and the app adjusts the screen without going above it.</p>
       </li>
       <li class="feature">
-        <h3>Instant response</h3>
-        <p>Switch windows or lock the screen and it decides within seconds, instead of waiting for the minute tick.</p>
+        <h3>Quick controls</h3>
+        <p>Take a fresh reading, pause automation or change brightness from the system tray.</p>
       </li>
       <li class="feature">
         <h3>Warmth</h3>
-        <p>From 6500 K down to 3000 K in steps of 100 K. It shifts colors without dimming the screen.</p>
+        <p>Let warmth follow the light and time, choose a fixed level or turn it off.</p>
       </li>
       <li class="feature">
-        <h3>Contrast gate</h3>
-        <p>Theme files are measured with WCAG 2.1; a theme that measures unreadable is never applied automatically.</p>
+        <h3>OpenCode and Windows themes</h3>
+        <p>Switch OpenCode themes and Windows light or dark mode. The contrast check can keep low-contrast OpenCode themes out of automatic selection.</p>
       </li>
       <li class="feature">
         <h3>Profiles</h3>
-        <p>Three in the free build, six with Pro. A profile can bind to an executable name.</p>
+        <p>Save brightness and automation settings. Free includes three profiles; Pro gives you six and lets you link them to apps.</p>
       </li>
       <li class="feature">
         <h3>External monitors</h3>
-        <p>The internal panel is read over WMI, external displays over DDC/CI. Writing unlocks with a Pro license.</p>
+        <p>List monitors and read their settings for free. Adjusting a compatible external monitor over DDC/CI requires Pro.</p>
       </li>
       <li class="feature">
-        <h3>20-20-20 and idle return</h3>
-        <p>One reminder, never repeated until you acknowledge it. Idle dims the screen; the return takes about 3.5 seconds.</p>
+        <h3>20-20-20 breaks</h3>
+        <p>Get a reminder to look away from the screen. Reminders wait while the computer is idle or locked.</p>
       </li>
     </ul>
   </section>
 
   <section class="wrap facts" id="facts" aria-labelledby="h-facts">
     <div class="section-head">
-      <h2 id="h-facts">What happens on install</h2>
+      <h2 id="h-facts">Installation and privacy</h2>
     </div>
     <dl class="fact-rows">
-      <div class="fact-row"><dt>Installer</dt><dd>NSIS setup, x64, per-user scope. No admin prompt.</dd></div>
-      <div class="fact-row"><dt>Signature</dt><dd>No Authenticode signature. SmartScreen may warn about an unknown publisher; use &quot;More info → Run anyway&quot;.</dd></div>
+      <div class="fact-row"><dt>Installer</dt><dd>Pick the smart-screen_…_x64-setup.exe file on the GitHub release page.</dd></div>
+      <div class="fact-row"><dt>Signature</dt><dd>The installer has no Authenticode signature, so Windows may show an unknown publisher warning.</dd></div>
       <div class="fact-row"><dt>Integrity</dt><dd>Every release ships a .sha256 file; verify with Get-FileHash.</dd></div>
       <div class="fact-row"><dt>Updates</dt><dd>In-app. The package is signed with minisign and verified on download.</dd></div>
       <div class="fact-row"><dt>Privacy</dt><dd>Camera frames are not written and not uploaded. No telemetry, no account.</dd></div>
-      <div class="fact-row"><dt>Uninstall</dt><dd>Color balance is restored first; turning warmth off also brings the calibration back.</dd></div>
+      <div class="fact-row"><dt>Uninstall</dt><dd>Uninstall from Windows Settings. You can restore display calibration by turning warmth off first.</dd></div>
     </dl>
   </section>
 
   <section class="wrap plans" id="plans" aria-labelledby="h-plans">
     <div class="section-head">
       <h2 id="h-plans">Free and Pro</h2>
-      <p class="lead">The free build is a working app, not a trial. Pro raises the profile count and opens external displays.</p>
+      <p class="lead">Automation on the built-in display is free. Pro adds more profiles and control of compatible external monitors.</p>
     </div>
     <div class="plan-cols">
       <div class="plan">
@@ -257,12 +263,12 @@
         <ul>
           <li>Six profiles</li>
           <li>External monitor brightness over DDC/CI</li>
-          <li>Warmth on external monitors</li>
+          <li>Color temperature on compatible external monitors (DDC/CI)</li>
           <li>Apps bound to profiles and per-app themes</li>
         </ul>
       </div>
     </div>
-    <p class="plan-note">Pro pricing is not set yet. The &quot;Get Pro&quot; button currently opens the project page.</p>
+    <p class="plan-note">The app verifies a Pro license key offline.</p>
   </section>
 
   <section class="wrap faq" id="faq" aria-labelledby="h-faq">
@@ -271,15 +277,15 @@
     </div>
     <details class="qa">
         <summary>What does the camera see, and where does it go?</summary>
-        <p>Each measurement reads a few frames and extracts only average brightness and tone. Nothing is written to disk or sent over the network. No frames are stored.</p>
+        <p>The app extracts average brightness and color tone from the image. It doesn’t save camera frames or send them over the network.</p>
       </details>
     <details class="qa">
-        <summary>How much battery does it use?</summary>
-        <p>A tick runs every minute and the camera opens at most every five minutes. The interval grows as the battery drops: below 30% it is 5 minutes, below 20% ten, below 10% twenty, below that thirty.</p>
+        <summary>How often does the camera open?</summary>
+        <p>Normally every five minutes in the background. Below 30%, 20% and 10% battery, that interval grows to 10, 20 and 30 minutes respectively. A manual measurement requests a fresh frame.</p>
       </details>
     <details class="qa">
         <summary>Why does brightness not work with HDR on?</summary>
-        <p>Some monitors refuse DDC/CI brightness while HDR is on. The app says so in the error message; turning HDR off usually fixes it.</p>
+        <p>Some monitors reject DDC/CI brightness commands while HDR is on. Check the monitor row and the diagnostics panel for details.</p>
       </details>
     <details class="qa">
         <summary>My external monitor is listed but does not change.</summary>
@@ -287,11 +293,11 @@
       </details>
     <details class="qa">
         <summary>Does it change the screen while I play?</summary>
-        <p>No. Games, video and PDFs in the foreground freeze the tick. A fullscreen app that is not on the keep-list also stops it.</p>
+        <p>By default, automation waits when a game, video player or PDF reader is in front. You can opt in to a brightness boost for games and video; lock and pause rules still apply.</p>
       </details>
     <details class="qa">
         <summary>How do I uninstall it?</summary>
-        <p>Uninstall it from Windows settings. Color balance is restored before removal.</p>
+        <p>Open Installed apps in Windows Settings to uninstall. Turn warmth off first if you want to restore display calibration.</p>
       </details>
     <details class="qa">
         <summary>Is the app in English?</summary>
@@ -300,10 +306,10 @@
   </section>
 
   <section class="wrap closing" id="download" aria-labelledby="h-closing">
-    <h2 id="h-closing">Install it, forget it.</h2>
-    <p class="lead">The first tick runs at launch. After that it measures, decides and applies once a minute.</p>
+    <h2 id="h-closing">Get smart-screen</h2>
+    <p class="lead">Find the Windows x64 installer on the GitHub release page. The app interface is in Turkish.</p>
     <div class="hero-actions">
-      <a class="btn btn-lg" href="https://github.com/TitanLion72/smart-screen/releases/latest">Download for Windows · 3.9.1</a>
+      <a class="btn btn-lg" href="https://github.com/TitanLion72/smart-screen/releases/latest">Download for Windows<svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3"/></svg></a>
       <a class="btn btn-quiet btn-lg" href="https://github.com/TitanLion72/smart-screen/releases">All releases</a>
     </div>
   </section>
@@ -312,7 +318,7 @@
 <footer class="foot">
   <div class="wrap foot-in">
     <span>Screen brightness and warmth that follow the light in the room.</span>
-    <span>GPL-3.0-or-later · © 2026 TitanLion72</span>
+    <span>GPL-3.0-or-later, © 2026 TitanLion72</span>
     <nav class="foot-links" aria-label="Footer links">
         <a href="https://github.com/TitanLion72/smart-screen">GitHub</a>
         <a href="https://github.com/TitanLion72/smart-screen/releases">Releases</a>
@@ -323,7 +329,7 @@
   </div>
 </footer>
 
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"smart-screen","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11","softwareVersion":"3.9.1","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://titanlion72.github.io/smart-screen/en/"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"smart-screen","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11","softwareVersion":"5.1.1","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://titanlion72.github.io/smart-screen/en/"}</script>
 <script type="module" src="../assets/site.js"></script>
 </body>
 </html>
