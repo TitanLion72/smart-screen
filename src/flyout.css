@@ -2,7 +2,7 @@
    Copyright (C) 2026 TitanLion72
 
    smart-screen — bağımsız tray flyout, 340×420
-   Seaglass optik enstrüman: pad16 / gap12, çukur okuma, sakin grafit şasi,
+   Seaglass optik enstrüman: çukur okuma, sakin grafit şasi,
    canlı mint + nötr hedef. Tema, şablon veya aksan seçimi yok.
 
    Bu pencere ana styles.css'i yüklemez; token'lar burada kendi kendine yeter. */
@@ -105,7 +105,6 @@ body {
 :focus-visible {
   outline: 2px solid var(--live);
   outline-offset: 2px;
-  border-radius: var(--r-sm);
 }
 
 .spacer {
@@ -113,7 +112,7 @@ body {
   min-width: 4px;
 }
 
-/* ── Kök: sabit 340×420, pad16/gap12; normalde taşma yok,
+/* ── Kök: sabit 340×420; normalde taşma yok,
       koşullu hata/HDR + zoom'da içerik scroll/fokusla erişilebilir. ── */
 
 .fx {
@@ -122,8 +121,8 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: 10px;
+  padding: 12px 16px;
   background: linear-gradient(180deg, var(--chassis) 0%, var(--chassis-hi) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.055),
@@ -235,10 +234,11 @@ body {
 
 .fx-bright-card {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-3);
+  align-items: center;
+  padding: 10px var(--sp-3);
   background-color: var(--recess);
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 42%);
   border: 1px solid var(--border-subtle);
@@ -250,11 +250,10 @@ body {
 }
 
 .fx-bright-label {
-  font-size: 10.5px;
+  grid-column: 1 / -1;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--text-3);
   white-space: normal;
 }
@@ -272,7 +271,6 @@ body {
 }
 
 .fx-bright-sub {
-  min-height: 15px;
   font-size: 12px;
   line-height: 1.3;
   color: var(--ref);
@@ -282,6 +280,7 @@ body {
 }
 
 .fx-slider-row {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -346,7 +345,7 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: var(--r-pill);
-  background: var(--recess);
+  background: var(--hair);
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.55);
 }
 
@@ -365,7 +364,7 @@ input[type="range"]::-webkit-slider-thumb {
 input[type="range"]::-moz-range-track {
   height: 4px;
   border-radius: var(--r-pill);
-  background: var(--recess);
+  background: var(--hair);
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.55);
 }
 
@@ -384,7 +383,7 @@ input[type="range"]::-moz-range-thumb {
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--sp-2);
   min-width: 0;
 }
 
@@ -427,7 +426,7 @@ input[type="range"]::-moz-range-thumb {
   background: var(--live-active);
 }
 
-.btn-toggle {
+.fx-actions .btn-toggle {
   background: var(--surface-2);
   color: var(--text-2);
   border-color: var(--border-standard);
@@ -498,17 +497,6 @@ input[type="range"]::-moz-range-thumb {
 
 .fx:has(.fx-hdr:not([hidden]), .fx-error:not([hidden])) {
   gap: 6px;
-  padding: 12px 16px;
-}
-
-/* Dondurma + HDR/hata birlikteyken hedef/tazelik satırı zaten anlamsız
-   (otomatik ayar durdu); uyarıların sığması için o iki satır gizlenir.
-   Yüzde ve elle slider kalır. */
-.fx:has(.freeze-note:not([hidden])):has(.fx-hdr:not([hidden]), .fx-error:not([hidden]))
-  .fx-bright-label,
-.fx:has(.freeze-note:not([hidden])):has(.fx-hdr:not([hidden]), .fx-error:not([hidden]))
-  .fx-bright-sub {
-  display: none;
 }
 
 /* ── Alt satır + gerçek sürüm; HDR koşullu satırı sıkıştırmaz. ── */
@@ -605,7 +593,7 @@ input[type="range"]::-moz-range-thumb {
 
   .fx-bright,
   .badge,
-  .btn-toggle,
+  .fx-actions .btn-toggle,
   .fx-step,
   .fx-close {
     color: ButtonText;

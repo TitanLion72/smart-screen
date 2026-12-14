@@ -5,20 +5,6 @@
 
    DOM yok, saf string. İki dil aynı iskeleti giyer.
 
-   BİLİNÇLİ OLARAK YOK: eyebrow etiketi, mono veri etiketi, `·` meta
-   satırı, numaralı işaret (01/02/03 — içerik sıra değil).
-
-   Sınıf sözleşmesi (CSS + denetleyici ile):
-     .topbar .brand .nav .lang .btn .ver
-     .hero .hero-in .lead .hero-actions .trust .stage .screen .screen-note
-     .stops .stops-head .stop-list .stop .now
-     .gallery .shot-grid .shot .wide
-     .bounds .bound-cols .touch .untouch
-     .features .feature-list .feature
-     .facts .fact-rows .fact-row
-     .plans .plan-cols .plan .pro .plan-note
-     .faq .qa
-     .closing .foot .foot-in .foot-links
    ═══════════════════════════════════════════════════════════════════ */
 
 import { CONTENT, DOWNLOAD_URL, REPO_URL } from "./content.mjs";
@@ -38,15 +24,16 @@ export function esc(v) {
 
 function paths(lang) {
   return lang === "tr"
-    ? { css: "./assets/site.css", js: "./assets/site.js", assets: "./assets/", self: "./", other: "./en/", og: "./og.png", icon: "./assets/icon.svg" }
-    : { css: "../assets/site.css", js: "../assets/site.js", assets: "../assets/", self: "./", other: "../", og: "../og.png", icon: "../assets/icon.svg" };
+    ? { css: "./assets/site.css", js: "./assets/site.js", assets: "./assets/", self: "./", other: "./en/", icon: "./assets/icon.svg" }
+    : { css: "../assets/site.css", js: "../assets/site.js", assets: "../assets/", self: "./", other: "../", icon: "../assets/icon.svg" };
 }
 
-/** Marka işareti: uygulamanın kendi ikonunun çizgi hâli (17px, ölçeklenir). */
 const MARK = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-<rect x="2.5" y="5.5" width="19" height="12.5" rx="2" stroke="currentColor" stroke-width="1.6"/>
-<path d="M1 21h22" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".5"/>
-<path d="M7.5 11.75h9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+<rect x="2" y="3.5" width="20" height="15.5" rx="3" stroke="currentColor" stroke-width="1.5"/>
+<path d="M7.5 13.5a4.5 4.5 0 0 1 9 0M12 13.5l2-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M8 22h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+
+const DOWNLOAD_ICON = `<svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v3h14v-3"/></svg>`;
 
 export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
   const c = CONTENT[lang];
@@ -55,7 +42,9 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
 
   const sizeOf = (file) => {
     const s = shotSizes[file];
-    return s && s.w > 0 && s.h > 0 ? { w: s.w, h: s.h } : { w: 1600, h: 900 };
+    return s && s.w > 0 && s.h > 0
+      ? { w: s.w, h: s.h }
+      : { w: 1600, h: file === "hero.webp" ? 1200 : 900 };
   };
 
   const navLinks = [
@@ -71,8 +60,8 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
   const stops = (stopsHtml ??
     c.stops.items
       .map(
-        (s, i) => `<li class="stop${i === 3 ? " now" : ""}">
-          <time datetime="2026-01-01T${s.hour}:00">${esc(s.hour)}</time>
+        (s) => `<li class="stop">
+          <time datetime="${esc(s.hour)}">${esc(s.hour)}</time>
           <h3>${esc(s.title)}</h3>
           <p>${esc(s.body)}</p>
         </li>`,
@@ -82,12 +71,9 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
   const gallery = c.gallery.items
     .map((it) => {
       const d = sizeOf(it.file);
-      // Geniş içerik (2:1'den yatık) iki sütunda minicik kalır; tam genişlik.
-      // Karar içerikten değil GERÇEK piksel oranından gelir — elle işaretleme
-      // unutulur, ölçüm unutulmaz.
-      const isWide = it.wide || d.w / d.h >= 2;
-      return `<figure class="shot${isWide ? " wide" : ""}">
-        <img src="${p.assets}shots/${esc(it.file)}" alt="${esc(it.alt)}" width="${d.w}" height="${d.h}" loading="lazy" decoding="async">
+      const url = `${p.assets}shots/${esc(it.file)}`;
+      return `<figure class="shot">
+        <a href="${url}"><img src="${url}" alt="${esc(it.alt)}" width="${d.w}" height="${d.h}" loading="lazy" decoding="async"></a>
         <figcaption>${esc(it.caption)}</figcaption>
       </figure>`;
     })
@@ -137,16 +123,10 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
     url: `${BASE}${lang === "en" ? "en/" : ""}`,
   };
 
-  // Hero okuması: JS varsa gerçek saate göre yenilenir; yoksa sabit ve doğru
-  // bir örnek (21:04 → %55 · 4600 K) durur. Boş "—" göstermiyoruz: içerik
-  // JS'e bağlı olmamalı (Review Focus 1).
   const sampleMinute = 21 * 60 + 4;
   const sample = nowReading(sampleMinute);
-  const readout = {
-    time: "21:04",
-    warmth: `%${sample.applied}`,
-    kelvin: `${sample.kelvin} K`,
-  };
+  const sampleWarmth = lang === "tr" ? `%${sample.applied}` : `${sample.applied}%`;
+  const hero = sizeOf("hero.webp");
 
   return `<!DOCTYPE html>
 <html lang="${lang}">
@@ -162,7 +142,7 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
 <meta property="og:type" content="website">
 <meta property="og:title" content="${esc(c.meta.title)}">
 <meta property="og:description" content="${esc(c.meta.description)}">
-<meta property="og:image" content="${BASE}og.png">
+<meta property="og:image" content="${BASE}assets/shots/hero.webp">
 <meta property="og:image:alt" content="${esc(c.meta.ogAlt)}">
 <meta property="og:url" content="${BASE}${lang === "en" ? "en/" : ""}">
 <meta name="twitter:card" content="summary_large_image">
@@ -180,7 +160,7 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
     </nav>
     <div class="topbar-end">
       <a class="lang" href="${p.other}" hreflang="${other}" lang="${other}">${esc(c.nav.langSwitch)}</a>
-      <a class="btn" href="${esc(DOWNLOAD_URL)}">${esc(c.nav.download)} <span class="ver">${esc(version)}</span></a>
+      <a class="btn btn-quiet" href="${esc(DOWNLOAD_URL)}">${esc(c.nav.download)}</a>
     </div>
   </div>
 </header>
@@ -188,30 +168,24 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
 <main>
   <section class="hero">
     <div class="wrap hero-in">
-      <h1>${esc(c.hero.title)}</h1>
-      <p class="lead">${esc(c.hero.lead)}</p>
-
-      <div class="hero-actions">
-        <a class="btn btn-lg" href="${esc(DOWNLOAD_URL)}">${esc(c.hero.ctaDownload)} · ${esc(version)}</a>
-        <a class="btn btn-quiet btn-lg" href="${esc(REPO_URL)}">${esc(c.hero.ctaSource)}</a>
-      </div>
-
-      <ul class="trust">
-          ${trust}
-      </ul>
-
-      <div class="stage">
-        <div class="screen" id="hero-screen" data-brightness="${sample.applied}">
-          <img src="${p.assets}shots/hero.webp" alt="${esc(c.hero.screenAlt)}" width="${sizeOf("hero.webp").w}" height="${sizeOf("hero.webp").h}" fetchpriority="high" decoding="async">
+      <div class="hero-copy">
+        <h1>${esc(c.hero.title)}</h1>
+        <p class="lead">${esc(c.hero.lead)}</p>
+        <div class="hero-actions">
+          <a class="btn btn-lg" href="${esc(DOWNLOAD_URL)}">${esc(c.hero.ctaDownload)}${DOWNLOAD_ICON}</a>
+          <a class="btn btn-quiet btn-lg" href="${esc(REPO_URL)}">${esc(c.hero.ctaSource)}</a>
         </div>
-        <p class="screen-note">${esc(c.hero.screenNote)}</p>
+        <ul class="trust" role="list">
+          ${trust}
+        </ul>
       </div>
 
-      <dl class="readout" id="readout">
-        <div><dt>${esc(c.hero.readoutNow)}</dt><dd id="now-time">${readout.time}</dd></div>
-        <div><dt>${esc(c.hero.readoutWarmth)}</dt><dd id="now-warmth">${readout.warmth}</dd></div>
-        <div><dt>${esc(c.hero.readoutKelvin)}</dt><dd id="now-kelvin">${readout.kelvin}</dd></div>
-      </dl>
+      <figure class="stage">
+        <div class="screen" id="hero-screen">
+          <img src="${p.assets}shots/hero.webp" alt="${esc(c.hero.screenAlt)}" width="${hero.w}" height="${hero.h}" fetchpriority="high" decoding="async">
+        </div>
+        <figcaption class="screen-note">${esc(c.hero.screenNote)}, v${esc(version)}</figcaption>
+      </figure>
     </div>
   </section>
 
@@ -220,19 +194,31 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
       <h2 id="h-stops">${esc(c.stops.title)}</h2>
       <p class="lead">${esc(c.stops.lead)}</p>
     </div>
-    <div class="stops-curve" aria-hidden="true">
-      <svg viewBox="0 0 1200 120" preserveAspectRatio="none">
-        <path class="stops-path" d="${curvePath(1200, 120)}" fill="none"></path>
-        <circle class="stops-dot" id="stops-dot" r="4.5" cx="0" cy="0" opacity="0"></circle>
-      </svg>
-    </div>    <ol class="stop-list">
+    <div class="simulator">
+      <dl class="readout">
+        <div><dt>${esc(c.stops.timeLabel)}</dt><dd id="now-time">21:04</dd></div>
+        <div><dt>${esc(c.stops.warmthLabel)}</dt><dd id="now-warmth">${sampleWarmth}</dd></div>
+        <div><dt>${esc(c.stops.kelvinLabel)}</dt><dd id="now-kelvin">${sample.kelvin} K</dd></div>
+      </dl>
+      <div class="stops-curve" aria-hidden="true">
+        <svg viewBox="0 0 1200 120" preserveAspectRatio="none">
+          <path class="stops-guide" d="M 0 120 H 1200 M 300 0 V 120 M 600 0 V 120 M 900 0 V 120" fill="none"></path>
+          <path class="stops-path" d="${curvePath(1200, 120)}" fill="none"></path>
+          <circle class="stops-dot" id="stops-dot" r="2" cx="${sampleMinute / 1440 * 1200}" cy="${120 - sample.applied / 100 * 112}" opacity="1"></circle>
+        </svg>
+        <div class="stops-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      </div>
+      <div class="sim-controls" id="sim-controls" hidden>
+        <div class="sim-input">
+          <label for="sim-time">${esc(c.stops.controlLabel)}</label>
+          <input id="sim-time" type="range" min="0" max="1439" value="${sampleMinute}" aria-valuetext="21:04" aria-describedby="now-warmth now-kelvin">
+        </div>
+        <button class="btn btn-quiet" id="sim-reset" type="button">${esc(c.stops.resetLabel)}</button>
+      </div>
+    </div>
+    <ol class="stop-list" role="list">
         ${stops}
     </ol>
-    <dl class="stats">
-      <div><dt>${esc(c.stops.statCapLabel)}</dt><dd data-count="62" data-suffix="%">%62</dd></div>
-      <div><dt>${esc(c.stops.statKelvinLabel)}</dt><dd data-count="4300" data-space="1">4300 K</dd></div>
-      <div><dt>${esc(c.stops.statReturnLabel)}</dt><dd data-count="3.5" data-decimal="1" data-suffix=" sn">3,5 sn</dd></div>
-    </dl>
   </section>
 
   <section class="wrap gallery" id="gallery" aria-labelledby="h-gallery">
@@ -318,7 +304,7 @@ export function renderPage(lang, { version, shotSizes = {}, stopsHtml } = {}) {
     <h2 id="h-closing">${esc(c.closing.title)}</h2>
     <p class="lead">${esc(c.closing.lead)}</p>
     <div class="hero-actions">
-      <a class="btn btn-lg" href="${esc(DOWNLOAD_URL)}">${esc(c.closing.cta)} · ${esc(version)}</a>
+      <a class="btn btn-lg" href="${esc(DOWNLOAD_URL)}">${esc(c.closing.cta)}${DOWNLOAD_ICON}</a>
       <a class="btn btn-quiet btn-lg" href="${esc(REPO_URL + "/releases")}">${esc(c.closing.secondary)}</a>
     </div>
   </section>

@@ -1,14 +1,104 @@
-<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-@font-face{font-family:"Bricolage";src:url("./assets/fonts/bricolage.woff2") format("woff2-variations");font-weight:200 800;font-stretch:75% 100%}
-*{margin:0;box-sizing:border-box}
-body{width:1200px;height:630px;background:#05070a;color:#eeece7;font-family:"Bricolage",system-ui,sans-serif;
-padding:64px 72px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
-body::before{content:"";position:absolute;left:50%;top:-10%;transform:translateX(-50%);width:900px;height:620px;
-background:radial-gradient(ellipse at 50% 42%,rgba(255,190,134,.17),rgba(255,190,134,.05) 40%,transparent 68%);filter:blur(8px)}
-.b{position:relative;display:flex;align-items:center;gap:10px;font-size:19px;font-weight:600}
-h1{position:relative;font-size:56px;font-weight:250;letter-spacing:-.038em;line-height:1.05;max-width:18ch}
-.sub{position:relative;font-size:21px;color:#9aa0a8;font-weight:360;max-width:34ch;margin-top:16px}
-</style></head><body>
-<div class="b"><svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect x="2.5" y="5.5" width="19" height="12.5" rx="2" stroke="#ffbe86" stroke-width="1.6"/><path d="M1 21h22" stroke="#ffbe86" stroke-width="1.6" opacity=".5"/><path d="M7.5 11.75h9" stroke="#ffbe86" stroke-width="2.2" stroke-linecap="round"/></svg>smart-screen</div>
-<div><h1>Oda karanlıkken ekran da karanlık olmalı.</h1><p class="sub">Ortam ışığını ölçer; parlaklığı ve sıcak tonu buna göre ayarlar.</p></div>
-</body></html>
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>smart-screen — Sosyal önizleme</title>
+  <style>
+    @font-face {
+      font-family: "Bricolage";
+      src: url("./assets/fonts/bricolage.woff2") format("woff2");
+      font-weight: 200 800;
+      font-stretch: 75% 100%;
+      font-display: swap;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      width: 1200px;
+      height: 630px;
+      margin: 0;
+      padding: 0 76px 0 84px;
+      display: grid;
+      grid-template-columns: 1fr 440px;
+      align-items: center;
+      background: #101519;
+      color: #e5edf0;
+      font-family: "Bricolage", system-ui, sans-serif;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 88px;
+      font-weight: 650;
+      letter-spacing: -.065em;
+      line-height: 1;
+    }
+
+    p {
+      margin: 26px 0 0;
+      color: #a8b5be;
+      font-size: 40px;
+      font-weight: 400;
+      letter-spacing: -.028em;
+      line-height: 1.12;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>smart-screen</h1>
+    <p>Windows için otomatik<br>ekran parlaklığı.</p>
+  </main>
+
+  <svg width="440" height="440" viewBox="0 0 440 440" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="housing" x2=".6" y2="1">
+        <stop stop-color="#171f24"/>
+        <stop offset="1" stop-color="#101519"/>
+      </linearGradient>
+      <linearGradient id="light" x2="0" y2="1">
+        <stop stop-color="#a2f4e0"/>
+        <stop offset=".52" stop-color="#50e4c5"/>
+        <stop offset="1" stop-color="#298273"/>
+      </linearGradient>
+      <path id="minor-tick" d="M220 50v7"/>
+      <path id="major-tick" d="M220 47v14"/>
+    </defs>
+
+    <circle cx="220" cy="220" r="202" fill="url(#housing)" stroke="#2b353d" stroke-width="2"/>
+    <circle cx="220" cy="220" r="189" stroke="#2b353d"/>
+    <circle cx="220" cy="220" r="130" fill="#101519" stroke="#2b353d"/>
+    <path d="M114 326a150 150 0 1 1 212 0" stroke="url(#light)" stroke-width="4" stroke-linecap="round"/>
+
+    <g stroke="#657781" stroke-width="1.5" stroke-linecap="round">
+      <use href="#minor-tick" transform="rotate(-120 220 220)"/>
+      <use href="#minor-tick" transform="rotate(-105 220 220)"/>
+      <use href="#minor-tick" transform="rotate(-75 220 220)"/>
+      <use href="#minor-tick" transform="rotate(-60 220 220)"/>
+      <use href="#minor-tick" transform="rotate(-30 220 220)"/>
+      <use href="#minor-tick" transform="rotate(-15 220 220)"/>
+      <use href="#minor-tick" transform="rotate(15 220 220)"/>
+      <use href="#minor-tick" transform="rotate(30 220 220)"/>
+      <use href="#minor-tick" transform="rotate(60 220 220)"/>
+      <use href="#minor-tick" transform="rotate(75 220 220)"/>
+      <use href="#minor-tick" transform="rotate(105 220 220)"/>
+      <use href="#minor-tick" transform="rotate(120 220 220)"/>
+    </g>
+    <g stroke="#a8b5be" stroke-width="2" stroke-linecap="round">
+      <use href="#major-tick" transform="rotate(-135 220 220)"/>
+      <use href="#major-tick" transform="rotate(-90 220 220)"/>
+      <use href="#major-tick" transform="rotate(-45 220 220)"/>
+      <use href="#major-tick"/>
+      <use href="#major-tick" transform="rotate(45 220 220)"/>
+      <use href="#major-tick" transform="rotate(90 220 220)"/>
+      <use href="#major-tick" transform="rotate(135 220 220)"/>
+    </g>
+
+    <g stroke="#50e4c5" stroke-width="2" stroke-linecap="round" opacity=".78">
+      <circle cx="220" cy="220" r="12"/>
+      <path d="M220 193v7m0 40v7m-27-27h7m40 0h7m-46-19 5 5m28 28 5 5m0-38-5 5m-28 28-5 5"/>
+    </g>
+  </svg>
+</body>
+</html>

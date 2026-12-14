@@ -1,616 +1,381 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 TitanLion72
-/* ═══════════════════════════════════════════════════════════════════
-   smart-screen — site v2 için 8 gerçek ekran görüntüsü
-   (tools/site2-shots.mjs)
-
-   Neden kendi stub'ı: site kareleri deterministik olmalı; gerçek makinedeki
-   geçici durum (kamera meşgul, Pro lisans, rastgele DDC hatası) siteye
-   sızmamalı. QA fixture'ı 22 senaryoya bağlı, onu değiştirmek testleri riske
-   atar.
-
-   ÜÇ KAPI (v1'de "yazıldı" demek yetmişti ve boş kare yayınlanmıştı):
-     1) seçici var mı
-     2) öğe gerçekten görünür alanda mı (clip koordinatı görünüm alanına göre)
-     3) öğenin metni var mı
-
-   Kullanım: node tools/site2-shots.mjs   (önce: npm.cmd run build)
-   ═══════════════════════════════════════════════════════════════════ */
-
+// Önce npm.cmd run build; ardından npm.cmd run site:shots.
+// Gerçek dist/ arayüzü; yalnız Tauri yanıtları ve kullanıcı tercihleri örnektir.
+import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "..");
-const distRoot = join(root, "dist");
-const outDir = join(root, "site/v2/assets/shots");
-const MAX = 120 * 1024;
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const dist = join(root, "dist");
+const out = join(root, "site/v2/assets/shots");
+const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+assert(existsSync(join(dist, "index.html")), "dist/ yok — önce npm.cmd run build");
+const { chromium } = createRequire(join(root, "qa/package.json"))("playwright");
 
-if (!existsSync(distRoot)) {
-  console.error("HATA: dist/ yok — önce: npm.cmd run build");
-  process.exit(2);
-}
-mkdirSync(outDir, { recursive: true });
-
-const qaPkg = join(root, "qa", "package.json");
-let chromium;
-try {
-  chromium = createRequire(qaPkg)("playwright").chromium;
-} catch {
-  console.error("HATA: playwright bulunamadı — önce: cd qa && npm install");
-  process.exit(2);
-}
-
-/* DİKKAT: bu fonksiyon tarayıcıya STRING olarak gider; dışarıdaki hiçbir
-   değişkeni okuyamaz (v1'de MONITORS sabitine referans vermiştim ve liste
-   sessizce boş dönmüştü). Tüm veri içeride. */
-const fixture = () => {
+// qa/run.mjs ile aynı Tauri sözleşmesi; site için sabit bir akşam ölçümü.
+function fixture(version) {
   const monitors = [
-    { id: "\\\\.\\DISPLAY1", name: "Generic PnP Monitor", is_internal: true, api: "wmi" },
+    { id: "\\\\.\\DISPLAY1", name: "Dizüstü ekranı", is_internal: true, api: "wmi" },
     { id: "\\\\.\\DISPLAY2", name: "Dell U2415", is_internal: false, api: "ddc" },
-    { id: "\\\\.\\DISPLAY3", name: "Ancak Ekran", is_internal: false, api: "ddc" },
+    { id: "\\\\.\\DISPLAY3", name: "ASUS VA24E", is_internal: false, api: "ddc" },
+  ];
+  const ddcError = "DDC/CI yanıt vermiyor. Monitör menüsünde DDC/CI ayarını kontrol et.";
+  const logs = [
+    "2026-12-10T15:18:00+03:00 | level=bright | desired=73 | applied=70 | theme=ss-paper|light | note=izle",
+    "2026-12-10T16:26:00+03:00 | level=normal | desired=65 | applied=65 | theme=ss-paper|light | note=izle",
+    "2026-12-10T17:42:00+03:00 | level=dim | desired=60 | applied=60 | theme=ss-paper|light | note=donduruldu tam ekran",
+    "2026-12-10T18:08:00+03:00 | level=dim | desired=55 | applied=52 | theme=ss-dusk|dark | note=profil Çalışma",
+    "2026-12-10T18:58:00+03:00 | level=dim | desired=54 | applied=48 | theme=ss-dusk|dark | note=izle",
   ];
   const profiles = [
-    { id: "p1", name: "Okuma", mode: "auto", source: "auto", offset: 0, apps: [], theme: null, themeMode: null, autoLock: false },
-    { id: "p2", name: "Gece", mode: "auto", source: "time", offset: -10, apps: [], theme: null, themeMode: null, autoLock: false },
-    { id: "p3", name: "Sunum", mode: "fixed", source: "auto", offset: 8, apps: [], theme: null, themeMode: null, autoLock: false },
+    { id: "work", name: "Çalışma", mode: "auto", source: "auto", theme: "ss-dusk", themeMode: "dark", offset: 0, apps: [], autoLock: false },
+    { id: "read", name: "Okuma", mode: "light", source: "day", theme: "ss-paper", themeMode: "light", offset: 6, apps: [], autoLock: false },
+    { id: "night", name: "Gece", mode: "time", source: "night", theme: "ss-night", themeMode: "dark", offset: -10, apps: [], autoLock: false },
   ];
-  window.__bright = 38;
-  window.__warm = 55;
-  window.__invocations = [];
+  for (const [key, value] of Object.entries({
+    onboarded: "1",
+    warmMode: "auto",
+    warmPercent: "70",
+    profiles: JSON.stringify(profiles),
+    activeProfile: "work",
+  })) localStorage.setItem(`ss:${key}`, value);
+
+  const audit = [
+    { name: "ss-paper", mode: "light", text_on_bg: 11.4, muted_on_bg: 6.2, syntax_min: 5.1, verdict: "AAA" },
+    { name: "ss-dusk", mode: "dark", text_on_bg: 8.9, muted_on_bg: 5.4, syntax_min: 4.6, verdict: "AA" },
+    { name: "soluk-tema", mode: "dark", text_on_bg: 2.3, muted_on_bg: 1.2, syntax_min: 1.1, verdict: "FAIL" },
+  ];
+  const buckets = [51, 48, 56, 65, 70, 66, 72, 65, 58, 52, 44, 39].map((appliedAvg, hoursAgo) => ({
+    hoursAgo,
+    appliedAvg,
+    desiredAvg: appliedAvg + 3,
+    samples: 2,
+  }));
+  const callbacks = new Map();
+  const listeners = new Map();
+  let callbackId = 0;
+  let listenerId = 0;
+  let brightness = 48;
+  let warmth = 0;
+  let theme = ["ss-dusk", "dark"];
+
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
-    invoke: async (cmd, args) => {
-      window.__invocations.push([cmd, args]);
+    transformCallback(cb) {
+      callbacks.set(++callbackId, cb);
+      return callbackId;
+    },
+    unregisterCallback(id) {
+      callbacks.delete(id);
+    },
+    async invoke(cmd, args) {
       switch (cmd) {
-        case "brightness_get":
-          return window.__bright;
-        case "brightness_set":
-          if (args && typeof args.value === "number") window.__bright = args.value;
-          return window.__bright;
-        case "is_fullscreen":
-          return false;
-        case "foreground_exe":
-          return "zen.exe";
-        case "theme_get":
-          return ["catppuccin-macchiato", "dark"];
-        case "theme_set":
+        case "plugin:event|listen":
+          listeners.set(++listenerId, args);
+          return listenerId;
+        case "plugin:event|unlisten":
+          listeners.delete(args.eventId);
           return null;
-        case "decide_target":
-          return ["ss-dusk", "dark", 38];
-        case "decide_brightness":
-          return 38;
-        case "brightness_floor":
-          return 0;
-        case "light_sample":
-          return [20.5, 1.0, "dim", "neutral"];
-        case "decide_level":
-          return args && args.lum < 34 ? "dark" : "dim";
-        case "autostart_get":
-          return true;
-        case "autostart_set":
-          return null;
-        case "pref_get":
-        case "pref_learn":
-        case "pref_learn_bright":
-        case "pref_get_bright":
-        case "pref_clear":
-          return null;
-        case "pref_list":
-          return [];
-        case "monitor_list":
-          return monitors;
-        case "brightness_get_monitor":
-          return 42;
-        case "brightness_set_monitor":
-          if (args && String(args.id).includes("DISPLAY3")) {
-            throw "DDC/CI bu monitorda calismiyor (OSD'den kapali olabilir)";
+        case "plugin:event|emit":
+          for (const [id, listener] of listeners) {
+            if (listener.event === args.event) {
+              callbacks.get(listener.handler)?.({ id, event: args.event, payload: args.payload });
+            }
           }
           return null;
-        case "license_status":
-          return { pro: false, email: null, issued: null };
-        case "license_activate":
-          return { pro: false, email: null, issued: null };
-        case "profiles_list":
-          return profiles;
-        case "profiles_save":
-          return null;
-        case "idle_seconds":
-          return 0;
-        case "battery_status":
-          return [85, true];
+        case "plugin:app|version": return version;
+        case "plugin:notification|is_permission_granted": return true;
+        case "plugin:notification|notify":
+        case "plugin:updater|check":
         case "nightlight_status":
+        case "pref_get":
+        case "pref_get_bright":
+        case "pref_learn":
+        case "animations_set": return null;
+        case "pref_list":
+        case "appearance_apps": return [];
+        case "autostart_get": return true;
+        case "license_status": return { pro: false, email: null, issued: null };
+        case "is_fullscreen":
+        case "hdr_status": return false;
+        case "foreground_exe": return "windowsterminal.exe";
+        case "idle_seconds": return 0;
+        case "battery_status": return [85, true];
+        case "theme_get": return theme;
+        case "theme_set":
+          theme = [args.name, args.mode ?? theme[1]];
           return null;
-        case "appearance_apps":
-          return [
-            { id: "windows-terminal", name: "Windows Terminal", group: "terminal", installed: true, live: true, path: "C:/qa/wt.json", current: "dark", error: null },
-            { id: "vscode", name: "VS Code", group: "editor", installed: true, live: true, path: "C:/qa/code.json", current: "light", error: null },
-          ];
-        case "appearance_apply":
-          return ((args && args.targets) || []).map((id) => ({ id, ok: true, changed: true, error: null }));
-        case "appearance_restore":
-          return [];
-        case "hdr_status":
-          return false;
-        case "hdr_status_all":
-          return monitors.map((m) => ({ device: m.id, hdr: false }));
+        case "light_sample": return [62, 1, "dim", "neutral"];
+        case "decide_level": return "dim";
+        case "decide_target": return ["ss-dusk", "dark", 54];
+        case "brightness_floor": return 25;
+        case "brightness_get": return brightness;
+        case "brightness_set":
+          brightness = args.value;
+          return brightness;
+        case "decide_brightness": {
+          const gap = args.desired - args.current;
+          const step = Math.min(Math.abs(gap), Math.max(3, Math.min(8, Math.floor(Math.abs(gap) / 3))));
+          return Math.abs(gap) < 2 ? args.current : args.current + Math.sign(gap) * step;
+        }
+        case "monitor_list": return monitors;
+        case "hdr_status_all": return monitors.map(({ id }) => ({ device: id, hdr: false }));
         case "monitor_color_temp_info":
-          return monitors.map((m) => ({ device: m.id, supported: m.is_internal, increment: 50 }));
-        case "monitor_set_color_temp":
-          return null;
-        case "warmth_curve":
-          return [62, 62, 39, 15, 0, 0, 0, 15, 39, 55, 62];
-        case "warmth_auto":
-          return 55;
-        case "contrast_audit":
-          return [
-            { name: "ss-paper", mode: "light", text_on_bg: 11.4, muted_on_bg: 6.2, syntax_min: 5.1, verdict: "AAA" },
-            { name: "ss-dusk", mode: "dark", text_on_bg: 8.9, muted_on_bg: 5.4, syntax_min: 4.6, verdict: "AA" },
-            { name: "soluk-tema", mode: "dark", text_on_bg: 2.3, muted_on_bg: 1.2, syntax_min: 1.1, verdict: "FAIL" },
-          ];
-        case "stats_summary":
-          // `buckets` bu nesnenin İÇİNDE gelir; ayrı komut yok. Eksik bırakınca
-          // geçmiş ekranı "reading 'length'" ile düşüyordu.
-          return {
-            ticksToday: 12,
-            themeChangesToday: 2,
-            avgAppliedToday: 44,
-            frozenTicksToday: 1,
-            buckets: Array.from({ length: 12 }, (_, i) => ({ hoursAgo: i, appliedAvg: 30 + i * 2, desiredAvg: 40, samples: 3 })),
-          };
-        case "stats_buckets":
-          return Array.from({ length: 12 }, (_, i) => ({ hoursAgo: i, appliedAvg: 30 + i * 2, desiredAvg: 40, samples: 3 }));
-        case "log_read":
-          return [
-            "2026-11-21T18:04:00.000Z | source=auto/auto | level=dim | tone=warm | desired=55 | applied=38 | theme=ss-dusk|dark | note=izle",
-            "2026-11-21T18:03:00.000Z | source=auto/auto | level=dim | tone=warm | desired=55 | applied=38 | theme=ss-dusk|dark | note=izle",
-            "2026-11-21T17:02:00.000Z | source=auto/auto | level=normal | tone=neutral | desired=60 | applied=52 | theme=ss-paper|light | note=tema değişti",
-            "2026-11-21T16:01:00.000Z | source=auto/auto | level=bright | tone=neutral | desired=70 | applied=64 | theme=catppuccin-macchiato|dark | note=donduruldu tam ekran (zen.exe)",
-          ];
-        case "log_clear":
-        case "log_tick":
-          return null;
-        case "log_lines":
-          // Geçmiş ekranı `log_lines` okur (log_read DEĞİL); boş dizi kareyi
-          // "Henüz kayıt yok" hâline düşürüyordu.
-          return [
-            "2026-11-21T18:04:00.000Z | source=auto/auto | level=dim | tone=warm | desired=55 | applied=38 | theme=ss-dusk|dark | note=izle",
-            "2026-11-21T18:03:00.000Z | source=auto/auto | level=dim | tone=warm | desired=55 | applied=38 | theme=ss-dusk|dark | note=izle",
-            "2026-11-21T17:02:00.000Z | source=auto/auto | level=normal | tone=neutral | desired=60 | applied=52 | theme=ss-paper|light | note=tema degisti",
-            "2026-11-21T16:01:00.000Z | source=auto/auto | level=bright | tone=neutral | desired=70 | applied=64 | theme=catppuccin-macchiato|dark | note=donduruldu tam ekran (zen.exe)",
-            "2026-11-21T15:00:00.000Z | source=auto/auto | level=bright | tone=neutral | desired=72 | applied=66 | theme=catppuccin-macchiato|dark | note=izle",
-          ];
+          return monitors.map(({ id }) => ({ device: id, supported: id === monitors[1].id, increment: 100 }));
+        case "brightness_get_monitor":
+          if (args.id === monitors[2].id) throw ddcError;
+          return args.id === monitors[0].id ? brightness : 64;
+        case "warmth_auto": return 55;
+        case "warmth_curve": {
+          const anchors = [88, 88, 56, 22, 0, 0, 22, 56, 78, 88, 88];
+          const minutes = [0, 300, 360, 420, 480, 900, 1020, 1140, 1260, 1380, 1440];
+          return Array.from({ length: 97 }, (_, i) => {
+            const minute = i * 15;
+            const end = minutes.findIndex((m, j) => j > 0 && minute <= m);
+            const t = (minute - minutes[end - 1]) / (minutes[end] - minutes[end - 1]);
+            return Math.round(anchors[end - 1] + (anchors[end] - anchors[end - 1]) * t * t * (3 - 2 * t));
+          });
+        }
         case "gamma_set_warmth":
-          if (args && typeof args.percent === "number") window.__warm = args.percent;
-          return null;
-        case "gamma_restore":
-          window.__warm = 0;
+          warmth = args.percent;
           return null;
         case "gamma_verify_warmth": {
-          const blue = (p) => Math.round(100 - Number(p) * 0.24);
-          return [blue(args.percent), blue(window.__warm || 0)];
+          const blue = (percent) => Math.round(100 - percent * 0.24);
+          return [blue(args.percent), blue(warmth)];
         }
+        case "stats_summary":
+          return { ticksToday: 24, themeChangesToday: 2, avgAppliedToday: 59, frozenTicksToday: 1, buckets };
+        case "log_tick":
+          logs.push(args.line);
+          return null;
+        case "log_lines": return logs.slice(-args.max);
+        case "contrast_audit": return audit;
         case "diagnose":
           return {
-            version: "3.6.2",
+            version,
+            os: "Windows 11",
             checks: [
-              { name: "Kamera", status: "warn", detail: "kamera acilamadi: Could not open device 0" },
-              { name: "Parlaklık", status: "ok", detail: "WMI yazma calisiyor" },
-              { name: "HDR", status: "ok", detail: "DISPLAY1: hdr=false" },
-              { name: "Harici monitors", status: "warn", detail: "DISPLAY3: DDC/CI kapali" },
-              { name: "Tema dosyaları", status: "ok", detail: "3 tema bulundu" },
-              { name: "Lisans", status: "ok", detail: "ucretsiz surum" },
+              { id: "bright_read", label: "Parlaklık okuma", status: "ok", detail: `şu an %${brightness}`, hint: "" },
+              { id: "bright_write", label: "Parlaklık yazma", status: "ok", detail: "sürücü yazımı kabul ediyor", hint: "" },
+              { id: "gamma", label: "Sıcak ton (sürücü)", status: "ok", detail: "gamma rampası doğrulandı", hint: "" },
+              { id: "camera", label: "Ortam ışığı (kamera)", status: "ok", detail: "kamera tek kare okuyabiliyor", hint: "" },
+              { id: "hdr", label: "HDR", status: "ok", detail: "tüm ekranlarda kapalı", hint: "" },
+              { id: "monitors", label: "Monitörler", status: "warn", detail: "3 ekran bağlı, bir harici ekran yanıt vermiyor", hint: "Monitör menüsünde DDC/CI ayarını kontrol et." },
+              { id: "theme", label: "OpenCode teması", status: "ok", detail: theme[0], hint: "" },
             ],
           };
-        case "animations_set":
-          return null;
-        case "flyout_hide":
-          return null;
-        case "plugin:event|listen":
-          return 1;
-        case "plugin:event|unlisten":
-        case "plugin:event|emit":
-          return null;
-        case "plugin:app|version":
-          return "3.6.2";
-        case "plugin:window|show":
-        case "plugin:window|set_focus":
-          return null;
         default:
-          // Sessizce yutma: eksik stub komutu kareyi yarıda keser.
-          console.error("stub eksik komut: " + cmd);
-          return null;
+          console.error(`Ekran görüntüsü fixture'ında eksik Tauri komutu: ${cmd}`);
+          throw new Error(`Bilinmeyen Tauri komutu: ${cmd}`);
       }
     },
-    transformCallback: (cb) => {
-      const id = Math.random();
-      window["_" + id] = cb;
-      return id;
-    },
-    unregisterCallback: () => {},
   };
-};
+}
 
-const TYPES = {
+const mime = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
-  ".webp": "image/webp",
   ".png": "image/png",
   ".woff2": "font/woff2",
 };
-
 const server = createServer((req, res) => {
-  const p = (req.url || "/").split("?")[0];
-  const file = resolve(distRoot, "." + (p === "/" ? "/index.html" : p));
-  if (!file.startsWith(distRoot + sep)) {
-    res.writeHead(403).end();
-    return;
-  }
+  const path = new URL(req.url, "http://localhost").pathname;
+  const file = resolve(dist, "." + (path === "/" ? "/index.html" : path));
+  if (!file.startsWith(dist + sep)) return res.writeHead(403).end();
   try {
     const body = readFileSync(file);
-    res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" });
-    res.end(body);
+    res.writeHead(200, { "content-type": mime[extname(file)] ?? "application/octet-stream" }).end(body);
   } catch {
     res.writeHead(404).end();
   }
 });
-await new Promise((r) => server.listen(0, r));
-const base = `http://localhost:${server.address().port}/`;
 
-/** WebP başlığından gerçek piksel boyutu. */
-function webpSize(buf) {
-  if (buf.length < 30) return null;
-  if (buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WEBP") return null;
-  const fmt = buf.toString("ascii", 12, 16);
-  if (fmt === "VP8X") return { w: 1 + buf.readUIntLE(24, 3), h: 1 + buf.readUIntLE(27, 3) };
-  if (fmt === "VP8L") {
-    const bits = buf.readUInt32LE(21);
-    return { w: (bits & 0x3fff) + 1, h: ((bits >> 14) & 0x3fff) + 1 };
-  }
-  if (fmt === "VP8 ") return { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
-  return null;
+async function openAdvanced(page) {
+  await page.locator("#advanced:not([open]) > summary").click();
 }
 
-const goTo = async (page, tab) => {
-  await page.locator(`.tab[data-tab="${tab}"]`).click();
-  await page.waitForTimeout(350);
-};
-
-const SHOTS = [
-  {
-    file: "overview.webp",
-    theme: "fildisi",
-    // Galerinin açılış karesi: hero karesiyle aynı kartı TEKRAR göstermek
-    // yerine tüm Durum sayfası (hero + monitörler birlikte).
-    selector: "#page-panel",
-    note: "Durum sayfası: hero + monitörler",
-    prepare: async (page) => {
-      await page.waitForTimeout(300);
-      await page.evaluate(() => {
-        for (const t of document.querySelectorAll(".toast, .toasts, .toast-wrap")) t.remove();
-      });
-      await page.waitForTimeout(100);
-    },
-  },
+const shots = [
+  { file: "overview.webp", viewport: [1280, 1120] },
   {
     file: "hero.webp",
-    theme: "fildisi",
-    selector: ".hero-body",
-    note: "Durum: parlaklık, mod, gün eğrisi (açık tema)",
-    prepare: async (page) => {
-      await page.evaluate(() => {
-        const h = document.getElementById("hero-status");
-        if (h) h.style.padding = "0";
-      });
-      await page.waitForTimeout(120);
-    },
-    // Hero karesi galeride de kullanılıyor ama hero bölümünde tam genişlik;
-    // oran zorlaması ekranın üstünü kesiyordu.
-    keepRatio: true,
+    viewport: [1440, 850],
+    targets: ".durum-kadran .dial, .hero-strip > :not(#hero-activity), #hero-activity.on",
+    fourByThree: true,
+    ready: '#hero-status[data-bright-known="true"]',
   },
-  {
-    file: "monitors.webp",
-    theme: "gece",
-    selector: "#monitor-box",
-    note: "Monitörler: üç ekran, biri DDC hatası",
-    prepare: async (page) => {
-      await page.evaluate(() => window.__emit && window.__emit("ss:action", { action: "measure" }));
-      await page.waitForTimeout(900);
-    },
-  },
-  {
-    file: "warmth.webp",
-    theme: "gunbatimi",
-    selector: ".panel-box:has(#warm-seg)",
-    note: "Sıcak ton: şiddet, tavan, Kelvin",
-    prepare: async (page) => goTo(page, "settings"),
-  },
+  { file: "monitors.webp", targets: "#monitor-box" },
+  { file: "warmth.webp", tab: "settings", targets: "#warm-box", ready: '#wc-path[d]:not([d=""])' },
   {
     file: "contrast.webp",
-    theme: "kagit",
-    selector: ".panel-box:has(#audit-list)",
-    note: "Kontrast denetimi: AA / FAIL rozetleri",
-    prepare: async (page) => {
-      await goTo(page, "settings");
-      await page.evaluate(() => {
-        const d = document.getElementById("advanced");
-        if (d) d.open = true;
-      });
-      await page.waitForTimeout(220);
-      const b = page.locator("#audit-refresh");
-      if (await b.count()) {
-        await b.click();
-        await page.waitForTimeout(650);
-      }
-      await page.evaluate(() => {
-        for (const t of document.querySelectorAll(".toast, .toasts, .toast-wrap")) t.remove();
-      });
-      await page.waitForTimeout(120);
-    },
+    tab: "settings",
+    targets: '#advanced .box-title:text-is("Kontrast denetimi"), #audit-list, #audit-list + .toolbar',
+    prepare: openAdvanced,
+    ready: "#audit-list .audit-row:last-child .badge",
   },
-  {
-    file: "profiles.webp",
-    theme: "gece",
-    selector: "#profile-cards",
-    note: "Profiller: üç kart",
-    prepare: async (page) => goTo(page, "profiles"),
-  },
+  { file: "profiles.webp", tab: "profiles", targets: "#pf-list-view > .toolbar, #profile-cards", ready: "#profile-cards .profile-card:nth-child(3)" },
   {
     file: "themes.webp",
-    theme: "fildisi",
-    // `:has(#theme-picker)` kartın TAMAMINI (yedekleme, lisans, hakkında) alıyordu.
-    // Yalnız çip satırı.
-    selector: "#theme-picker",
-    note: "Temalar: renk şeritli çipler",
-
-    prepare: async (page) => {
-      await goTo(page, "settings");
-      await page.evaluate(() => {
-        const d = document.getElementById("advanced");
-        if (d) d.open = true;
-      });
-      await page.waitForTimeout(260);
-      await page.evaluate(() => {
-        for (const t of document.querySelectorAll(".toast, .toasts, .toast-wrap")) t.remove();
-      });
-      await page.waitForTimeout(120);
-    },
+    tab: "settings",
+    targets: '#advanced .box-title:text-is("Tema ve güvenlik"), #theme-picker, #theme-picker + .hint',
+    prepare: openAdvanced,
+    ready: "#theme-picker .chip.active .swatch-strip",
   },
-  {
-    file: "history.webp",
-    theme: "gunbatimi",
-    selector: "#hist-panel",
-    note: "Geçmiş: ölçüm kayıtları",
-    prepare: async (page) => {
-      await goTo(page, "history");
-      await page.waitForTimeout(600);
-    },
-  },
+  { file: "history.webp", viewport: [1040, 900], tab: "history", targets: "#page-history > .sum-strip, #page-history > .asym", ready: "#hist-panel > div:nth-child(4)" },
   {
     file: "diagnostics.webp",
-    theme: "gece",
-    selector: "#diag-box",
-    note: "Tanılama: kontrol satırları",
-    prepare: async (page) => {
-      await goTo(page, "settings");
-      const b = page.locator("#diag-run");
-      if (await b.count()) {
-        await b.click();
-        await page.waitForTimeout(800);
-      }
-      await page.evaluate(() => {
-        for (const t of document.querySelectorAll(".toast, .toasts, .toast-wrap")) t.remove();
-      });
-      await page.waitForTimeout(120);
-    },
+    tab: "settings",
+    targets: "#diag-box",
+    prepare: (page) => page.locator("#diag-run").click(),
+    ready: '#diag-list .diag-row[data-status="warn"]',
   },
 ];
 
-const PAD = 28;
-const sizes = [];
-const problems = [];
-let written = 0;
+async function crop(page, shot) {
+  const targets = page.locator(shot.targets);
+  await targets.first().waitFor({ state: "visible" });
+  const anchor = targets.first();
+  if (!shot.fourByThree) {
+    await anchor.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  }
+  const bounds = await targets.evaluateAll((elements) => elements.map((el) => {
+    const { left, top, right, bottom, width, height } = el.getBoundingClientRect();
+    return { left, top, right, bottom, width, height };
+  }).filter(({ width, height }) => width > 0 && height > 0));
+  const frame = shot.fourByThree
+    ? await page.locator(".durum-kadran").boundingBox()
+    : await page.locator(".page:not([hidden])").boundingBox();
+  const view = page.viewportSize();
+  assert(bounds.length && frame, "Kırpma hedefi görünmüyor");
+  const left = Math.floor(Math.min(...bounds.map((b) => b.left)));
+  const top = Math.floor(Math.min(...bounds.map((b) => b.top)));
+  const right = Math.ceil(Math.max(...bounds.map((b) => b.right)));
+  const bottom = Math.ceil(Math.max(...bounds.map((b) => b.bottom)));
+  const minX = Math.max(0, Math.floor(frame.x));
+  const minY = Math.max(0, Math.floor(frame.y));
+  const maxX = Math.min(view.width, Math.ceil(frame.x + frame.width));
+  const maxY = Math.min(view.height, Math.ceil(frame.y + frame.height));
+  assert(left >= minX && top >= minY && right <= maxX && bottom <= maxY, "Kırpma hedefi görünür alanın dışında");
 
-const browser = await chromium.launch();
-try {
-  for (const shot of SHOTS) {
-    const ctx = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      deviceScaleFactor: 2,
-      colorScheme: "dark",
-    });
-    const page = await ctx.newPage();
-    const consoleErrors = [];
-    page.on("console", (m) => {
-      if (m.type() === "error") consoleErrors.push(m.text());
-    });
-    page.on("pageerror", (e) => consoleErrors.push(String(e)));
+  if (shot.fourByThree) {
+    const unit = Math.ceil(Math.max((right - left + 24) / 4, (bottom - top + 16) / 3));
+    const width = 4 * unit;
+    const height = 3 * unit;
+    // Dikey dolgu kadranın altındaki boşluğa da yayılabilir; yan kartı alma.
+    const pageBottom = Math.min(view.height, Math.floor(await page.locator("#page-panel").evaluate((el) => el.getBoundingClientRect().bottom)));
+    const x = Math.max(minX, Math.min(Math.round((left + right - width) / 2), maxX - width));
+    const y = Math.max(minY, Math.min(Math.round((top + bottom - height) / 2), pageBottom - height));
+    assert(x <= left && x + width >= right && x + width <= maxX && y <= top && y + height >= bottom && y + height <= pageBottom,
+      "Kadran ve durum şeridi 4:3 kareye sığmıyor");
+    return { x, y, width, height };
+  }
 
-    await page.addInitScript(fixture);
-    await page.addInitScript((cfg) => {
-      try {
-        localStorage.setItem("ss:onboarded", "1");
-        localStorage.setItem("ss:designTheme", cfg.theme);
-        localStorage.setItem("ss:template", "konsol");
-        localStorage.setItem("ss:warmPercent", "70");
-        localStorage.setItem("ss:warmMode", "auto");
-        localStorage.setItem("ss:autoPalette", "0");
-        // Profiller stub'dan değil localStorage'dan okunur; üç kart için tohumla.
-        localStorage.setItem(
-          "ss:profiles",
-          JSON.stringify([
-            { id: "p1", name: "İş", mode: "auto", source: "auto", theme: "ss-dusk", themeMode: "dark", offset: 0, apps: ["code.exe", "windowsterminal.exe", "zen.exe"], autoLock: false },
-            { id: "p2", name: "Film", mode: "fixed", source: "auto", theme: "ss-night", themeMode: "dark", offset: -10, apps: ["vlc.exe", "mpv.exe"], autoLock: true },
-            { id: "p3", name: "Okuma", mode: "auto", source: "light", theme: "ss-paper", themeMode: "light", offset: 6, apps: ["sumatrapdf.exe"], autoLock: false },
-          ]),
-        );
-        localStorage.setItem("ss:activeProfile", "p1");
-      } catch {
-        /* storage kapalı */
-      }
-    }, { theme: shot.theme });
+  const x = Math.max(minX, left - 8);
+  const y = Math.max(minY, top - 6);
+  return { x, y, width: Math.min(maxX, right + 8) - x, height: Math.min(maxY, bottom + 6) - y };
+}
 
-    await page.goto(base, { waitUntil: "networkidle" });
-    await page.waitForTimeout(900);
-
+async function capture(browser, base, shot) {
+  const [width, height] = shot.viewport ?? [820, 1000];
+  const context = await browser.newContext({
+    viewport: { width, height },
+    deviceScaleFactor: 2,
+    reducedMotion: "reduce",
+    colorScheme: "dark",
+    locale: "tr-TR",
+    timezoneId: "Europe/Istanbul",
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.clock.setFixedTime(new Date("2026-12-10T19:10:00+03:00"));
+    await page.addInitScript(fixture, version);
+    await page.goto(base);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.waitForFunction(() => /^\d{2}:\d{2}$/.test(document.querySelector("#last-measure")?.textContent ?? ""));
+    await page.locator("#monitor-list .monitor-row.has-err .mon-err").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#app-ver").textContent(), version);
+    assert(await page.locator("#onboard").isHidden(), "Tanıtım ekranı açık");
+    if (shot.tab) await page.locator(`#tab-${shot.tab}`).click();
     if (shot.prepare) await shot.prepare(page);
+    if (shot.ready) await page.locator(shot.ready).waitFor({ state: "visible" });
 
-    if (consoleErrors.length) {
-      problems.push(`${shot.file}: konsol hatası — ${consoleErrors.slice(0, 2).join(" | ").slice(0, 160)}`);
-    }
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());
+    const toast = page.locator("#toast-host .toast");
+    for (let i = 0; i < 4 && await toast.count(); i++) await page.keyboard.press("Escape");
+    await toast.first().waitFor({ state: "hidden" });
 
-    const applied = await page.evaluate(() => document.documentElement.dataset.theme || "");
-    if (applied !== shot.theme) {
-      problems.push(`${shot.file}: tema uygulanmadı (beklenen ${shot.theme}, gelen ${applied || "yok"})`);
-    }
-
-    const loc = page.locator(shot.selector).first();
-    if ((await loc.count()) === 0) {
-      problems.push(`${shot.file}: seçici yok — ${shot.selector}`);
-      await ctx.close();
-      continue;
-    }
-
-    // KAPI 2: clip koordinatı görünüm alanına göre. Öğe katlanma çizgisinin
-    // altındaysa önce görünür alana getir.
-    await loc.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(180);
-    // Sayfa kaydıkça oda kararır; kare için sabit ışık istiyoruz.
-    await page.evaluate(() => {
-      document.documentElement.style.setProperty("--room", "0");
-    });
-
-    const box = await loc.boundingBox();
-    if (!box || box.width < 40 || box.height < 20) {
-      problems.push(`${shot.file}: seçici görünmüyor/ölçülemiyor`);
-      await ctx.close();
-      continue;
-    }
-
-    // KAPI 3: boş kare = yanlış kare.
-    const textLen = (await loc.evaluate((el) => (el.textContent || "").trim().length)) ?? 0;
-    if (textLen < 12) {
-      problems.push(`${shot.file}: hedef öğe boş (${textLen} karakter)`);
-      await ctx.close();
-      continue;
-    }
-
-    // İçeriğin GERÇEK alt sınırı: kapsayıcı kutunun yüksekliği grid/flex
-    // yüzünden içerikten büyük olabiliyor (profiller karesinde 1516px'lik
-    // kare çıkmıştı, altı bomboş). Son görünür çocuğun altına kadar kırp.
-    const contentBottom = await loc.evaluate((el) => {
-      // Ölçüt: ÇOCUKLARIN alt sınırı. Kapsayıcının kendi bottom'ı grid/flex
-      // yüzünden içerikten büyük olabiliyor (profiller: 1460px kare, altta
-      // 800px boşluk). Çocuk yoksa kapsayıcıya düş.
-      let bottom = 0;
-      for (const child of el.children) {
-        const r = child.getBoundingClientRect();
-        if (r.height > 0 && r.width > 0) bottom = Math.max(bottom, r.bottom);
-      }
-      return bottom > 0 ? bottom : el.getBoundingClientRect().bottom;
-    });
-    // Hedef öğenin kutusu + dolgu.
-    let clip = {
-      x: Math.max(0, Math.floor(box.x - PAD)),
-      y: Math.max(0, Math.floor(box.y - PAD)),
-      width: Math.ceil(box.width + PAD * 2),
-      height: Math.max(60, Math.ceil(contentBottom - box.y + PAD)),
-    };
-
-    // Çok ince hedef (ör. tek satır tema çipi) 20:1 şerit üretiyor ve sayfada
-    // okunmuyor. Kırpmayı öğenin KENDİ merkezi etrafında simetrik büyüt:
-    // kardeş öğelere varsayım yapmadan, ölçülebilir biçimde.
-    const MIN_H = 260;
-    if (clip.height < MIN_H) {
-      const grow = Math.min(MIN_H - clip.height, 300);
-      clip.y = Math.max(0, clip.y - Math.floor(grow / 2));
-      clip.height += grow;
-    }
-
-    // Galeri düzeni için hedef oranı 16:9'a yaklaştır. Oranlar 1.4 ile 8.3
-    // arasında değişiyor ve iki sütunda dağınık görünüyor; kırpmayı EN-BOY
-    // oranına göre simetrik büyüt (içerik kaybolmaz, çevresi genişler).
-    // HERO İSTİSNASI: hero karesi hero bölümünde tam genişlik kullanılıyor;
-    // oranı zorlamak ekranın üstünü kesiyordu. Onu olduğu gibi bırak.
-    const targetRatio = 16 / 9;
-    const ratio = clip.width / clip.height;
-    if (!shot.keepRatio) {
-      if (ratio > targetRatio * 1.15) {
-        const want = Math.ceil(clip.width / targetRatio);
-        const grow = want - clip.height;
-        clip.y = Math.max(0, clip.y - Math.floor(grow / 2));
-        clip.height = want;
-      } else if (ratio < targetRatio / 1.15) {
-        const want = Math.ceil(clip.height * targetRatio);
-        const grow = want - clip.width;
-        clip.x = Math.max(0, clip.x - Math.floor(grow / 2));
-        clip.width = want;
-      }
-    }
-
-    const out = join(outDir, shot.file);
-    await page.screenshot({ path: out, type: "webp", quality: 82, clip });
-
-    const size = statSync(out).size;
-    const dims = webpSize(readFileSync(out));
-    if (dims) sizes.push({ file: shot.file, w: dims.w, h: dims.h });
-    else problems.push(`${shot.file}: boyut okunamadı`);
-
-    if (size > MAX) {
-      problems.push(`${shot.file}: ${(size / 1024).toFixed(0)} KB > 120 KB`);
+    let clip;
+    if (shot.targets) {
+      clip = await crop(page, shot);
     } else {
-      console.log(
-        `yazıldı: ${shot.file} (${(size / 1024).toFixed(0)} KB, ${dims ? dims.w + "×" + dims.h : "?"}) — ${shot.note}`,
-      );
-      written++;
+      // Durum kendi içinde kayıyor; gerçek pencereyi içeriğin tamamı sığana
+      // kadar uzat. Böylece monitörler, olay akışı, başlık ve altlık görünür.
+      const panel = page.locator("#page-panel");
+      const overflow = () => panel.evaluate((el) => el.scrollHeight - el.clientHeight);
+      for (let i = 0; i < 4; i++) {
+        const extra = await overflow();
+        if (extra <= 0) break;
+        await page.setViewportSize({ width, height: page.viewportSize().height + extra + 8 });
+      }
+      assert(await overflow() <= 0, "Durum sayfasının tamamı görünmüyor");
     }
-    await ctx.close();
-  }
 
-  writeFileSync(join(outDir, "manifest.json"), JSON.stringify(sizes, null, 1) + "\n", "utf8");
+    const options = { type: "webp", quality: 82, animations: "disabled", caret: "hide", clip };
+    let bytes = await page.screenshot(options);
+    const budget = 120 * 1024;
+    if (bytes.length > budget) bytes = await page.screenshot({ ...options, quality: 70 });
+    assert(bytes.length <= budget, `${Math.round(bytes.length / 1024)} KB > 120 KB`);
+    assert(!errors.length, errors.join(" | "));
 
-  // og.png: 1200×630, sayfaya yüklenmez.
-  {
-    const ctx = await browser.newContext({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-    const page = await ctx.newPage();
-    const tmp = join(root, "site/v2/.og.html");
-    writeFileSync(
-      tmp,
-      `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-@font-face{font-family:"Bricolage";src:url("./assets/fonts/bricolage.woff2") format("woff2-variations");font-weight:200 800;font-stretch:75% 100%}
-*{margin:0;box-sizing:border-box}
-body{width:1200px;height:630px;background:#05070a;color:#eeece7;font-family:"Bricolage",system-ui,sans-serif;
-padding:64px 72px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
-body::before{content:"";position:absolute;left:50%;top:-10%;transform:translateX(-50%);width:900px;height:620px;
-background:radial-gradient(ellipse at 50% 42%,rgba(255,190,134,.17),rgba(255,190,134,.05) 40%,transparent 68%);filter:blur(8px)}
-.b{position:relative;display:flex;align-items:center;gap:10px;font-size:19px;font-weight:600}
-h1{position:relative;font-size:56px;font-weight:250;letter-spacing:-.038em;line-height:1.05;max-width:18ch}
-.sub{position:relative;font-size:21px;color:#9aa0a8;font-weight:360;max-width:34ch;margin-top:16px}
-</style></head><body>
-<div class="b"><svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect x="2.5" y="5.5" width="19" height="12.5" rx="2" stroke="#ffbe86" stroke-width="1.6"/><path d="M1 21h22" stroke="#ffbe86" stroke-width="1.6" opacity=".5"/><path d="M7.5 11.75h9" stroke="#ffbe86" stroke-width="2.2" stroke-linecap="round"/></svg>smart-screen</div>
-<div><h1>Oda karanlıkken ekran da karanlık olmalı.</h1><p class="sub">Ortam ışığını ölçer; parlaklığı ve sıcak tonu buna göre ayarlar.</p></div>
-</body></html>`,
-      "utf8",
-    );
-    await page.goto("file:///" + tmp.replace(/\\/g, "/"), { waitUntil: "networkidle" });
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: join(root, "site/v2/og.png"), type: "png" });
-    console.log(`yazıldı: og.png (${(statSync(join(root, "site/v2/og.png")).size / 1024).toFixed(0)} KB)`);
-    await ctx.close();
+    const { w, h } = await page.evaluate(async (encoded) => {
+      const img = new Image();
+      img.src = `data:image/webp;base64,${encoded}`;
+      await img.decode();
+      return { w: img.naturalWidth, h: img.naturalHeight };
+    }, bytes.toString("base64"));
+    if (shot.fourByThree) assert.equal(w * 3, h * 4, "Kadran karesi 4:3 değil");
+    return { file: shot.file, w, h, bytes };
+  } finally {
+    await context.close();
   }
+}
+
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+let browser;
+try {
+  browser = await chromium.launch();
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const images = [];
+  for (const shot of shots) {
+    try {
+      images.push(await capture(browser, base, shot));
+    } catch (err) {
+      throw new Error(`${shot.file}: ${err.message}`, { cause: err });
+    }
+  }
+  // Başarısız bir kare, önceki takımın yalnız bir kısmını değiştirmesin.
+  mkdirSync(out, { recursive: true });
+  const manifest = images.map(({ bytes, ...entry }) => {
+    writeFileSync(join(out, entry.file), bytes);
+    console.log(`yazıldı: ${entry.file} (${entry.w}×${entry.h}, ${Math.round(bytes.length / 1024)} KB)`);
+    return entry;
+  });
+  writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest, null, 1) + "\n");
+  console.log(`\nSONUÇ: PASS (${manifest.length} kare)`);
 } finally {
-  await browser.close();
-  server.close();
+  try {
+    await browser?.close();
+  } finally {
+    server.close();
+  }
 }
-
-if (problems.length) {
-  for (const p of problems) console.error("HATA: " + p);
-  console.error(`\nSONUÇ: FAIL (${problems.length} problem, ${written} kare)`);
-  process.exit(1);
-}
-console.log(`\nSONUÇ: PASS (${written} kare + og.png)`);

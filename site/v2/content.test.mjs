@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CONTENT, LANGS, SHOT_FILES } from "./content.mjs";
+import { renderPage } from "./template.mjs";
 
 const keys = (o) => Object.keys(o).sort();
 
@@ -75,9 +76,28 @@ test("fiyat uydurulmaz", () => {
   }
 });
 
-test("gece tavanı iki dilde de 62", () => {
-  assert.ok(JSON.stringify(CONTENT.tr).includes("62"));
-  assert.ok(JSON.stringify(CONTENT.en).includes("62"));
+test("indirme güncel GitHub sürümüne gider; önizleme sürümü derlemeden gelir", () => {
+  for (const lang of LANGS) {
+    const html = renderPage(lang, { version: "9.8.7" });
+    const releases = [...html.matchAll(/href="https:\/\/github\.com\/TitanLion72\/smart-screen\/releases\/latest"/g)];
+    assert.equal(releases.length, 3);
+    assert.match(html, /class="screen-note">[^<]*v9\.8\.7/);
+    assert.match(html, /"softwareVersion":"9\.8\.7"/);
+  }
+});
+
+test("sıcak ton örneği kahraman görselinden ayrı ve JS olmadan okunabilir", () => {
+  for (const lang of LANGS) {
+    const html = renderPage(lang, { version: "9.8.7" });
+    const hero = html.match(/<section class="hero".*?<\/section>/s)[0];
+    const simulator = html.match(/<section class="wrap stops".*?<\/section>/s)[0];
+    assert.doesNotMatch(hero, /id="now-|data-brightness=/);
+    assert.match(hero, /hero\.webp".*width="1600" height="1200"/);
+    assert.match(simulator, /id="sim-time" type="range" min="0" max="1439"/);
+    assert.match(simulator, /id="now-time">21:04</);
+    assert.match(simulator, lang === "tr" ? /id="now-warmth">%55</ : /id="now-warmth">55%</);
+    assert.match(simulator, lang === "tr" ? /23:00[\s\S]*%62/ : /23:00[\s\S]*62%/);
+  }
 });
 
 test("pazarlama sıfatı yok", () => {

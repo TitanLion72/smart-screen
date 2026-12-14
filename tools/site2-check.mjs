@@ -19,7 +19,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -45,14 +45,26 @@ export const PAGE_BUDGETS = Object.freeze({
   dist: 1200 * 1024,
 });
 
-/** Renk token'ları (spec §3) — kontrast buradan ölçülür. */
-const COLORS = Object.freeze({
-  void: "#05070a",
-  wall: "#0d1118",
-  text: "#eeece7",
-  dim: "#9aa0a8",
-  glow: "#ffbe86",
-});
+const RELEASES_URL = "https://github.com/TitanLion72/smart-screen/releases";
+const DOWNLOAD_URL = `${RELEASES_URL}/latest`;
+const DOWNLOAD_SELECTORS = {
+  topbar: ".topbar a.btn",
+  hero: ".hero a.btn:not(.btn-quiet)",
+  closing: ".closing a.btn:not(.btn-quiet)",
+  releases: ".closing a.btn-quiet",
+};
+
+// Spec §2–3: AAA ana metin/vurgu, AA ikincil metin.
+const COLOR_PAIRS = [
+  ["metin/zemin", "text", "graphite", 7],
+  ["metin/duvar", "text", "panel", 7],
+  ["ikincil/zemin", "muted", "graphite", 4.5],
+  ["ikincil/duvar", "muted", "panel", 4.5],
+  ["vurgu/zemin", "amber", "graphite", 7],
+  ["vurgu/duvar", "amber", "panel", 7],
+  ["odak/duvar", "mint", "panel", 3],
+];
+const COLOR_ROLES = [...new Set(COLOR_PAIRS.flatMap(([, a, b]) => [a, b]))];
 
 const problems = [];
 const notes = [];
@@ -75,6 +87,51 @@ export function relativeLuminance(hex) {
 export function contrast(a, b) {
   const [x, y] = [relativeLuminance(a), relativeLuminance(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
+}
+
+export function inspectDownloads(downloads, version, caption = "") {
+  const errors = [];
+  let versions = 0;
+  function checkVersion(slot, text) {
+    for (const [, shown] of text.matchAll(/(?<![\w.])v?(\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?)(?!\w|\.\d)/g)) {
+      versions++;
+      if (shown !== version) errors.push(`${slot}: görünen sürüm ${shown} — package.json ${version}`);
+    }
+  }
+  checkVersion("screen-note", caption);
+  for (const slot of Object.keys(DOWNLOAD_SELECTORS)) {
+    const links = downloads[slot] ?? [];
+    if (links.length !== 1) errors.push(`${slot}: 1 bağlantı bekleniyor, ${links.length} bulundu`);
+    const expected = slot === "releases" ? RELEASES_URL : DOWNLOAD_URL;
+    for (const { href, text } of links) {
+      if (href !== expected) errors.push(`${slot}: ${href || "(href yok)"} — beklenen ${expected}`);
+      checkVersion(slot, text);
+    }
+  }
+  if (versions === 0) errors.push(`görünen indirme sürümü yok — package.json ${version}`);
+  return errors;
+}
+
+export function inspectPalette(palette) {
+  const colors = {};
+  const errors = [];
+  const ratios = [];
+  for (const role of COLOR_ROLES) {
+    const value = palette[role] ?? "";
+    const channels = value.match(/^rgb\((\d{1,3}), (\d{1,3}), (\d{1,3})\)$/)?.slice(1).map(Number);
+    if (!channels || channels.some((channel) => channel > 255)) {
+      errors.push(`--${role}: opak RGB renk bekleniyor, ${value || "(eksik veya geçersiz)"}`);
+    } else {
+      colors[role] = "#" + channels.map((channel) => channel.toString(16).padStart(2, "0")).join("");
+    }
+  }
+  for (const [name, a, b, min] of COLOR_PAIRS) {
+    if (!colors[a] || !colors[b]) continue;
+    const ratio = contrast(colors[a], colors[b]);
+    if (ratio < min) errors.push(`${name} = ${ratio.toFixed(2)} < ${min} (--${a} ${colors[a]}, --${b} ${colors[b]})`);
+    ratios.push(`${name} ${ratio.toFixed(1)}`);
+  }
+  return { errors, ratios };
 }
 
 /**
@@ -192,24 +249,6 @@ function checkFiles() {
   if (count(tr, /<details class="qa">/g) !== 7) fail("iskelet", "yedi SSS beklenir");
   ok("iskelet", "4 durak · 8 kare · 8 özellik · 7 SSS");
 
-  // Kontrast: AAA (spec §2, metin ≥7).
-  let cBad = false;
-  const pairs = [
-    ["metin/zemin", COLORS.text, COLORS.void, 7],
-    ["metin/duvar", COLORS.text, COLORS.wall, 7],
-    ["ikincil/zemin", COLORS.dim, COLORS.void, 4.5],
-    ["vurgu/zemin", COLORS.glow, COLORS.void, 7],
-    ["vurgu/duvar", COLORS.glow, COLORS.wall, 7],
-  ];
-  for (const [name, a, b, min] of pairs) {
-    const r = contrast(a, b);
-    if (r < min) {
-      cBad = true;
-      fail("kontrast", `${name} = ${r.toFixed(2)} < ${min}`);
-    }
-  }
-  if (!cBad) ok("kontrast", pairs.map(([n, a, b]) => `${n} ${contrast(a, b).toFixed(1)}`).join(" · "));
-
   // Bağlantılar.
   let lBad = false;
   for (const [name, html] of [["tr", tr], ["en", en]]) {
@@ -282,19 +321,80 @@ function checkFiles() {
   } else {
     fail("kare", "site/v2/dist/assets/shots yok — önce: node tools/site2-shots.mjs");
   }
+  return true;
 }
 
-// ─────────────────────────── duman ───────────────────────────────────
+// ─────────────────────────── tarayıcı denetimleri ────────────────────
 
-async function checkSmoke() {
-  const qaPkg = join(root, "qa", "package.json");
-  let pw;
+export async function inspectRenderedPage(page, version) {
+  const { downloads, palette, caption } = await page.evaluate(({ selectors, roles }) => {
+    const note = document.querySelector(".hero .screen-note");
+    const caption = note?.getClientRects().length && getComputedStyle(note).visibility === "visible" ? note.innerText : "";
+    const downloads = Object.fromEntries(Object.entries(selectors).map(([slot, selector]) => [
+      slot,
+      Array.from(document.querySelectorAll(selector), (link) => ({
+        href: link.getAttribute("href"),
+        text: link.getClientRects().length && getComputedStyle(link).visibility === "visible" ? link.innerText : "",
+      })),
+    ]));
+    const rootStyle = getComputedStyle(document.documentElement);
+    // CSS cascade ve var() çözümünü tarayıcı yapar. Token'ları gerçek renk
+    // olarak hesaplatmak #rgb, rgb(), renk adları vb. için aynı sonucu verir.
+    const probe = document.createElement("span");
+    probe.hidden = true;
+    document.body.append(probe);
+    const palette = Object.fromEntries(roles.map((role) => {
+      const value = rootStyle.getPropertyValue(`--${role}`).trim();
+      if (!CSS.supports("color", value) || /^(inherit|initial|unset|revert|revert-layer|currentcolor)$/i.test(value)) {
+        return [role, ""];
+      }
+      probe.style.setProperty("color", value, "important");
+      return [role, getComputedStyle(probe).color];
+    }));
+    probe.remove();
+    return { downloads, palette, caption };
+  }, { selectors: DOWNLOAD_SELECTORS, roles: COLOR_ROLES });
+  return { downloads: inspectDownloads(downloads, version, caption), palette: inspectPalette(palette) };
+}
+
+async function checkBuiltPages(browser) {
+  const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const page = await browser.newPage({ javaScriptEnabled: false });
   try {
-    pw = createRequire(qaPkg)("playwright");
-  } catch {
-    fail("duman", "playwright bulunamadı — önce: cd qa && npm install");
+    for (const [lang, file] of [["tr", "index.html"], ["en", "en/index.html"]]) {
+      await page.goto(pathToFileURL(join(dist, file)).href);
+      const result = await inspectRenderedPage(page, version);
+      for (const detail of result.downloads) fail(`indirme/${lang}`, detail);
+      if (!result.downloads.length) ok(`indirme/${lang}`, `${version} · resmi GitHub sürümleri`);
+      for (const detail of result.palette.errors) fail(`kontrast/${lang}`, detail);
+      if (!result.palette.errors.length) ok(`kontrast/${lang}`, result.palette.ratios.join(" · "));
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkBrowser(checkBuilt) {
+  const qaPkg = join(root, "qa", "package.json");
+  let browser;
+  try {
+    const { chromium } = createRequire(qaPkg)("playwright");
+    browser = await chromium.launch();
+  } catch (error) {
+    fail("tarayıcı", `${error.message.split("\n")[0]} — qa: npm install, ardından npm exec playwright install chromium`);
     return;
   }
+  try {
+    if (checkBuilt) await checkBuiltPages(browser);
+    if (smoke) await checkSmoke(browser);
+  } catch (error) {
+    fail("tarayıcı", error.message);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function checkSmoke(browser) {
   const { createServer } = await import("node:http");
   const TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -328,7 +428,6 @@ async function checkSmoke() {
     base = `http://localhost:${server.address().port}/`;
   }
 
-  const browser = await pw.chromium.launch();
   try {
     for (const width of [360, 768, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -367,13 +466,13 @@ async function checkSmoke() {
     const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1024, height: 900 } });
     const p2 = await ctx.newPage();
     await p2.goto(base, { waitUntil: "domcontentloaded" });
-    const info = await p2.evaluate(() => ({
+    const info = await p2.evaluate((downloadUrl) => ({
       h1: document.querySelectorAll("h1").length,
       shots: document.querySelectorAll("figure.shot img").length,
       faq: document.querySelectorAll("details.qa").length,
-      dl: Array.from(document.querySelectorAll("a")).filter((a) => /releases\/latest/.test(a.href)).length,
+      dl: Array.from(document.querySelectorAll("a")).filter((a) => a.href === downloadUrl).length,
       warmth: document.getElementById("now-warmth")?.textContent?.trim() || "",
-    }));
+    }), DOWNLOAD_URL);
     if (info.h1 < 1) fail("duman", "JS kapalı: h1 yok");
     if (info.shots < 8) fail("duman", `JS kapalı: ${info.shots}/8 görsel`);
     if (info.faq < 7) fail("duman", `JS kapalı: ${info.faq}/7 SSS`);
@@ -410,7 +509,6 @@ async function checkSmoke() {
     else ok("duman", "dil geçişi tr → en");
     await p4.close();
   } finally {
-    await browser.close();
     if (server) server.close();
   }
 }
@@ -430,8 +528,8 @@ if (invokedDirectly) {
     fail("tazelik", String(e.stdout || e.message).trim().split("\n").slice(0, 4).join(" | "));
   }
 
-  checkFiles();
-  if (smoke) await checkSmoke();
+  const hasBuiltPages = checkFiles();
+  if (hasBuiltPages || smoke) await checkBrowser(hasBuiltPages);
 
   for (const n of notes) console.log(n);
   for (const p of problems) console.error(p);

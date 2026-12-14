@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inspectHtml, contrast, relativeLuminance, PAGE_BUDGETS } from "./site2-check.mjs";
+import * as checker from "./site2-check.mjs";
 
 const good = `<html lang="tr"><head>
 <link rel="alternate" hreflang="tr" href="./"><link rel="alternate" hreflang="en" href="./en/">
@@ -64,6 +65,54 @@ test("kontrast WCAG formülü doğru", () => {
   assert.equal(contrast("#ffffff", "#000000"), 21);
   assert.ok(Math.abs(relativeLuminance("#ffffff") - 1) < 1e-9);
   assert.throws(() => contrast("red", "#000"));
+});
+
+const latest = "https://github.com/TitanLion72/smart-screen/releases/latest";
+const downloads = {
+  topbar: [{ href: latest, text: "Download 5.1.0" }],
+  hero: [{ href: latest, text: "Download for Windows · 5.1.0" }],
+  closing: [{ href: latest, text: "Download for Windows" }],
+  releases: [{ href: "https://github.com/TitanLion72/smart-screen/releases", text: "All releases" }],
+};
+
+test("görünen indirme sürümleri pakete uyar; sürümsüz düğme geçer", () => {
+  assert.deepEqual(checker.inspectDownloads(downloads, "5.1.0"), []);
+  const stale = { ...downloads, hero: [{ href: latest, text: "Windows için indir · v3.9.1" }] };
+  assert.match(checker.inspectDownloads(stale, "5.1.0").join("\n"), /hero:.*3\.9\.1.*5\.1\.0/);
+});
+
+test("sürüm yalnız görsel altında da geçerli; eski açıklama doğru düğmeyle gizlenmez", () => {
+  const plain = Object.fromEntries(Object.entries(downloads).map(([key, links]) =>
+    [key, links.map(({ href }) => ({ href, text: "İndir" }))]));
+  assert.deepEqual(checker.inspectDownloads(plain, "5.1.0", "Durum · v5.1.0"), []);
+  assert.match(checker.inspectDownloads(downloads, "5.1.0", "Status · v3.9.1").join("\n"), /3\.9\.1/);
+});
+
+test("indirme ve arşiv resmi GitHub yollarına gitmeli", () => {
+  const wrong = {
+    ...downloads,
+    topbar: [{ href: latest.replace("github.com", "github.com.invalid"), text: "Download 5.1.0" }],
+    hero: [{ href: latest.replace("TitanLion72", "someone"), text: "Download 5.1.0" }],
+    releases: [{ href: latest, text: "All releases" }],
+  };
+  const errors = checker.inspectDownloads(wrong, "5.1.0");
+  for (const slot of ["topbar", "hero", "releases"]) {
+    assert.ok(errors.some((error) => error.startsWith(`${slot}:`) && error.includes("https://github.com/")));
+  }
+});
+
+test("hesaplanmış renkler karşılaştırılır; eksik veya saydam renk geçmez", () => {
+  const palette = {
+    text: "rgb(255, 255, 255)", graphite: "rgb(0, 0, 0)", panel: "rgb(20, 20, 20)",
+    muted: "rgb(160, 160, 160)", amber: "rgb(255, 221, 100)", mint: "rgb(155, 230, 200)",
+  };
+  assert.deepEqual(checker.inspectPalette(palette).errors, []);
+  const drift = { ...palette, amber: "rgb(128, 128, 128)" };
+  assert.match(checker.inspectPalette(drift).errors.join("\n"), /vurgu\/duvar.*< 7/);
+  const missing = { ...palette, muted: "", panel: "rgba(20, 20, 20, 0.5)" };
+  const errors = checker.inspectPalette(missing).errors.join("\n");
+  assert.match(errors, /--muted/);
+  assert.match(errors, /--panel/);
 });
 
 test("bütçe sabitleri spec ile aynı", () => {

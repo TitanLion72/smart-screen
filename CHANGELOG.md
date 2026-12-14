@@ -15,6 +15,16 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) izler.
 
 _(henüz yayınlanmadı)_
 
+## [5.1.1] - 2026-12-15
+
+### Changed
+
+- Küçük pencerelerde parlaklık kadranı, durum ve otomatik ayarlar yan yana.
+  Profil işlemleri sağda, geçmiş kayıtları sola hizalı.
+- Hızlı panelde parlaklık ile hedef birlikte görünür. Klavye odağı belirginleşti.
+- Türkçe ve İngilizce tanıtım sayfaları güncellendi. Ekran görüntüleri
+  uygulamadan üretiliyor; sıcak ton örneği klavyeyle de kullanılabiliyor.
+
 ## [5.1.0] - 2026-12-13
 
 "Yazmadıysak yazıldı demeyiz"
