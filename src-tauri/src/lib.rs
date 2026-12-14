@@ -12,6 +12,7 @@ mod appearance;
 mod autostart;
 mod battery;
 mod brightness;
+mod browser_video;
 mod colortemp;
 mod contrast;
 mod decide;
@@ -354,6 +355,13 @@ async fn foreground_blocked(list: Vec<String>) -> Option<String> {
     let exe = query_foreground_exe()?;
     let refs: Vec<&str> = list.iter().map(|s| s.as_str()).collect();
     is_blocked(&exe, &refs).then_some(exe)
+}
+
+/// Chrome/Zen on planda tam ekranken eslesen GSMTC videosu oynuyor mu?
+/// Yalniz boolean: basliklar/oturum bilgileri on yuze hic gitmez.
+#[tauri::command]
+async fn browser_video_active(exe: String) -> bool {
+    browser_video::active(exe).await
 }
 
 #[tauri::command]
@@ -1146,6 +1154,7 @@ pub fn run() {
             is_fullscreen,
             foreground_exe,
             foreground_blocked,
+            browser_video_active,
             autostart_get,
             autostart_set,
             theme_get,
