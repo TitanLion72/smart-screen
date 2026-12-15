@@ -860,6 +860,58 @@ test("tarayıcı videosu: F11/oynuyor/manuel/kayıp kanıt/kilit/aralık senaryo
     sets = await tick();
     assert.deepEqual(sets, [100], "chrome→zen geçişi bastırmayı taşımaz; zen boost alır");
 
+    // 14c) REGRESYON (round 1): DOĞRUDAN çıkış — manuel yok, duraklatma yok.
+    // Tam ekran playback → pencere: geri dönüş (42) aynı turda normal hedefle
+    // EZİLMEZ; sonraki turda otomasyon sürer. (Eski: [100, 42, 38])
+    reset();
+    state.foreExe = "chrome.exe"; state.fullscreen = true; state.browserValue = true;
+    state.brightGetValue = 42;
+    sets = await tick();
+    assert.deepEqual(sets, [100], "kurulum: doğrudan çıkış öncesi boost");
+    assert.equal(mod.S.boostPrev, 42);
+    state.fullscreen = false; state.browserValue = false;
+    state.brightGetValue = 100; // donanım boost değerinde
+    sets = await tick();
+    assert.deepEqual(sets, [42], "doğrudan çıkış turunda yalnız geri dönüş; normal yazım ezmez");
+    state.brightGetValue = 42; // donanım artık geri dönülmüş değeri okur
+    sets = await tick();
+    assert.deepEqual(sets, [45], "çıkış turundan sonra otomasyon sürer (mock hedefi)");
+
+    // 14d) Donanım uyumsuzluğu: okunan değer bizim yazdığımız değilse geri
+    // dönüş yazılmaz VE o turda normal yazım da yapılmaz; sonraki tur sürer.
+    reset();
+    state.foreExe = "chrome.exe"; state.fullscreen = true; state.browserValue = true;
+    state.brightGetValue = 50;
+    sets = await tick();
+    assert.deepEqual(sets, [100]);
+    state.fullscreen = false; state.browserValue = false;
+    state.brightGetValue = 88; // bizim %100'ümüzle uyumsuz okuma
+    sets = await tick();
+    assert.deepEqual(sets, [], "uyumsuzluk turunda ne restore ne normal yazım");
+    assert.equal(mod.S.boostWrote, false, "uyumsuzluk sahipliği düşürür");
+    // Dış-değişim penceresi (90 sn) dışında: otomasyon yeniden sürer.
+    mod.S.lastWritten = { value: 50, at: Date.now() - 120_000 };
+    state.brightGetValue = 50;
+    sets = await tick();
+    assert.deepEqual(sets, [45], "uyumsuzluk turundan sonra otomasyon sürer");
+
+    // 14e) Ertelenen geri dönüş (saygı penceresi): çıkış turunda normal yazım
+    // yok, sahiplik korunur; pencere kalkınca tek geri dönüş.
+    reset();
+    state.foreExe = "zen.exe"; state.fullscreen = true; state.browserValue = true;
+    state.brightGetValue = 42;
+    sets = await tick();
+    assert.deepEqual(sets, [100]);
+    state.fullscreen = false; state.browserValue = false;
+    state.brightGetValue = 100;
+    mod.S.respectUntil = Date.now() + 60_000;
+    sets = await tick();
+    assert.deepEqual(sets, [], "ertelenen restore turunda normal yazım yok");
+    assert.equal(mod.S.boostWrote, true, "erteleme sahipliği korur");
+    mod.S.respectUntil = 0;
+    sets = await tick();
+    assert.deepEqual(sets, [42], "saygı kalkınca tek geri dönüş, yine ezme yok");
+
     // 15) Probe serileştirme: iki eşzamanlı çağrı üst üste binmez, her biri taze sonuç alır.
     reset();
     state.browserHold = true;

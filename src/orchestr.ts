@@ -2696,13 +2696,25 @@ async function runTick(reason: TickReason): Promise<void> {
       }
     }
     // Buraya geldiysek oyun/video bitti: boost açıksa eski değere dön.
+    // Tarayıcı sahipliği ÖNCE yakalanır: bu turda restore yazılsa da
+    // ertelense de donanım uyumsuzluğu sahipliği düşürse de normal yazım
+    // BU turda geri dönüşü ezemez (round-1 regresyonu: [100, 42, 38]).
+    // Native medya davranışı değişmez — koruma yalnız tarayıcı sahipliğinde.
+    const wasBrowserOwnedBoost =
+      S.boostWrote && isBrowserVideoExe(S.boostExe ?? "");
+    const wasBrowserBoostExe = (S.boostExe ?? "").toLowerCase();
     await gameBoostOff("dondurma bitti");
     // 5.1.2 regresyon kalkanı: aynı tarayıcı pencereli görünüme geçtiyse ve
     // bu oturumda manuel bastırma/çıkış kalkanı varsa, BU turun normal
     // parlaklık yazımı atlanır (manuel değer korunur). Sonraki turda
     // otomasyon sürer; saygı penceresi AÇILMAZ (15 dk freeze yok).
     let browserExitGrace = false;
-    if (
+    if (wasBrowserOwnedBoost) {
+      browserExitGrace = true;
+      clearBrowserSuppression(wasBrowserBoostExe);
+      browserExitGraceExe = null;
+      log("tarayıcı videosu bitti — geri dönüş bu turda korunuyor, normal yazım sonraki turda", "warn");
+    } else if (
       exe &&
       isBrowserVideoExe(exe) &&
       !foreFullscreen &&
