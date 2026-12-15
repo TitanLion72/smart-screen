@@ -22,6 +22,7 @@ import * as P from "./panels";
 import { getSetting, setSetting } from "./store";
 import { cameraOutcome } from "./setup-flow";
 import { POLL_MS, eventAllowed, idleBucket, watchStep } from "./signals";
+import { isBrowserVideoExe } from "./engine";
 import type { Signal } from "./signals";
 import type { VoiceEvent } from "./voice";
 import { toast } from "./toast";
@@ -713,13 +714,35 @@ window.addEventListener("DOMContentLoaded", () => {
   // ölürse (mesaj pompası bloklanır, politika engeller) ürün 60 saniyeye
   // düşmesin. Üç çağrı toplam <1 ms; saniyede bir CPU'ya ~%0.1.
   let lastSignal: Signal | null = null;
+  // Üst üste binen async poll'lar: önceki tur bitmeden yenisi başlamaz.
+  // Atlanan saniye kayıp değildir — bir sonraki poll taze kanıtı yeniden
+  // sorar (özellikle probe serileştirildiği için bayat sonuç uygulanmaz).
+  let pollBusy = false;
   window.setInterval(() => {
+    if (pollBusy) return;
+    pollBusy = true;
     void (async () => {
+      try {
       const [exe, full, idle] = await Promise.all([
         invoke<string | null>("foreground_exe").catch(() => null),
         invoke<boolean>("is_fullscreen").catch(() => false),
         invoke<number>("idle_seconds").catch(() => 0),
       ]);
+      // 5.1.2: pahalı medya probe'u yalnız opt-in + tam chrome/zen + tam
+      // ekran + allowlist dışı + kilit/duraklatma/sabit yokken sorulur.
+      // Probe `orchestr` üzerinden SERİdir (backend eşzamanlı fail-closed);
+      // hata/sıkı-olmayan true `false` sayılır (orchestr içinde).
+      const exeNorm = (exe ?? "").trim().toLowerCase();
+      const browserVideo =
+        O.S.gameBright &&
+        !O.S.locked &&
+        !O.isPaused() &&
+        O.S.mode !== "fixed" &&
+        full === true &&
+        isBrowserVideoExe(exeNorm) &&
+        !O.S.allowItems.includes(exeNorm)
+          ? await O.probeBrowserVideo(exeNorm)
+          : false;
       const next: Signal = {
         exe: exe ?? null,
         fullscreen: full,
@@ -727,6 +750,7 @@ window.addEventListener("DOMContentLoaded", () => {
         // Kilit ekranı ön planda `lockapp.exe` olarak görünür (orchestr de
         // aynı sinyali kullanıyor).
         locked: (exe ?? "").toLowerCase() === "lockapp.exe",
+        browserVideo: browserVideo === true,
       };
       // v3.8.1: `watchStep` kapı reddederse değişimi BEKLETİR (kaybetmez).
       // Eski kod `lastSignal = next` satırını kapıdan önce çalıştırıyordu:
@@ -742,6 +766,9 @@ window.addEventListener("DOMContentLoaded", () => {
       if (!step.tick) return;
       void O.tick("olay");
       void O.refreshMonitorList();
+      } finally {
+        pollBusy = false;
+      }
     })();
   }, POLL_MS);
   window.setInterval(() => safeRender(), CLOCK_MS);

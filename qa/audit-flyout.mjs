@@ -419,9 +419,47 @@ const emit = async (payload) => {
   );
   await check(
     "tam ekran",
-    { freezeReason: "tam ekran (chrome.exe)" },
+    { freezeReason: "tam ekran (chrome.exe)", browserVideo: false, browserBoost100: false },
     "fullscreen",
     ["Tam ekran (chrome.exe)"],
+    ["tarayıcı videosu"],
+  );
+  // 5.1.2 tarayıcı videosu: kanıt etiketi değiştirir; %100 yalnız sahiplikle.
+  await check(
+    "tarayıcı videosu kanıtı (boost yok)",
+    { freezeReason: "tam ekran (chrome.exe)", browserVideo: true, browserBoost100: false, gameBright: false },
+    "browser",
+    ["chrome.exe", "tarayıcı videosu algılandı"],
+    ["%100'e çıkarıldı", "oyun/video"],
+  );
+  await check(
+    "tarayıcı videosu boost açık ama onay yok",
+    { freezeReason: "tam ekran (chrome.exe)", browserVideo: true, browserBoost100: false, gameBright: true },
+    "browser",
+    ["tarayıcı videosu algılandı", "ayarlanabilir"],
+    ["çıkarıldı"],
+  );
+  await check(
+    "tarayıcı videosu %100 sahiplik",
+    { freezeReason: "tam ekran (chrome.exe)", browserVideo: true, browserBoost100: true, gameBright: true },
+    "browser",
+    ["chrome.exe", "%100'e çıkarıldı"],
+    ["oyun/video"],
+  );
+  await check(
+    "tarayıcı videosu blocklist biçimi",
+    { freezeReason: "uygulama: zen.exe", browserVideo: true, browserBoost100: false, gameBright: true, locked: false, pausedUntil: 0 },
+    "browser",
+    ["zen.exe", "tarayıcı videosu"],
+    ["oyun/video"],
+  );
+  // Kanıt düşerse etiket dürüstçe fullscreen'e döner; eski %100 metni kalmaz.
+  await check(
+    "tarayıcı kanıtı düştü",
+    { freezeReason: "tam ekran (chrome.exe)", browserVideo: false, browserBoost100: false, gameBright: true },
+    "fullscreen",
+    ["Tam ekran (chrome.exe)"],
+    ["tarayıcı videosu", "çıkarıldı"],
   );
   await check("OS kilidi", { freezeReason: "ekran kilitli" }, "locked", ["Ekran kilitli"]);
   await check(

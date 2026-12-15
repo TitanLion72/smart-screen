@@ -23,6 +23,8 @@ import type { Mode, Source } from "./catalog";
 import {
   batteryPlan,
   boostEligible,
+  browserBoostEligible,
+  isBrowserVideoExe,
   boostRestoreAllowed,
   boostRestoreTarget,
   boostStartAllowed,
@@ -353,6 +355,10 @@ export interface AppState {
   boostExe: string | null;
   /** Kilit/duraklatma/dondurma yüzünden geri dönüş ertelendi mi? */
   boostRestorePending: boolean;
+  /** 5.1.2: son turda taze backend kanıtı oynayan tam ekran tarayıcı videosu
+   *  gösterdi mi? Flyout yalnız bu alanla dürüst "tarayıcı videosu" etiketi
+   *  basar; boost sahipliği ayrıdır (`boostWrote` + `boostExe`). */
+  browserVideo: boolean;
   /** v2.10: son sistem tanılaması (Ayarlar → Kontrol). null = hiç koşmadı. */
   diag: DiagReport | null;
   audits: AuditReport[];
@@ -508,6 +514,7 @@ export const S: AppState = {
   lastWrittenBrightness: null,
   boostExe: null,
   boostRestorePending: false,
+  browserVideo: false,
   diag: null,
   audits: [],
   auditGate: getSetting("auditGate", "1") === "1",
@@ -621,6 +628,14 @@ function scheduleStateEmit(): void {
       // Oyun/video parlaklığı açıksa flyout "dokunmuyor" gibi yanlış bir söz
       // vermez; yalnız seçenek açıkken "%100'e ayarlanabilir" der.
       gameBright: S.gameBright,
+      // 5.1.2: kanıt ve %100 sahipliği ayrı alanlar. Flyout %100'ü yalnız
+      // `browserBoost100` (bizim yazdığımız + doğrulanmış onay) ile söyler;
+      // kanıt tek başına "videosu algılandı" demektir, %100 demez.
+      browserVideo: S.browserVideo === true,
+      browserBoost100:
+        S.boostWrote &&
+        isBrowserVideoExe(S.boostExe ?? "") &&
+        (S.lastWrittenBrightness ?? 0) >= 99,
       dayOff: S.pauseKind === "day" && pauseActive(S.pauseUntil, Date.now()),
       // v3.4/C2: tepsi menüsündeki sarılaştırma işaretleri bu alanlardan
       // beslenir. Alan yoksa tepsi işarete dokunmaz — yalan söylemesin.
@@ -1742,6 +1757,20 @@ export function noteExternalBrightness(value: number): void {
   // v5.1/F2: kullanıcı el attı — boost sahipliği biter, geri yazım iptal.
   // Aksi halde çıkışta onun değerini eski boost değeriyle ezerdik.
   writeRev += 1;
+  // 5.1.2: tarayıcı videosu sürerken manuel müdahale, aynı medya oturumu
+  // boyunca reboost'u bastırır (flash/iosyon yok). Oturum, kanıtın bitmesi /
+  // tam ekrandan ya da tarayıcıdan çıkışla gerçek çıkışta temizlenir.
+  // Bekleyen okuma sırasında gelirse de geçerli: `writeRev` yukarıda arttı,
+  // uçuşan boost probe/writeRev kapısından zaten geçemez; bu bastırma bir
+  // sonraki turda da korur.
+  const browserSessionExe = isBrowserVideoExe(S.boostExe ?? "")
+    ? (S.boostExe as string)
+    : S.browserVideo && isBrowserVideoExe(S.lastForegroundExe ?? "")
+      ? (S.lastForegroundExe as string)
+      : null;
+  if (browserSessionExe !== null) {
+    browserBoostSuppressedExe = browserSessionExe.toLowerCase();
+  }
   S.boostWrote = false;
   S.boostPrev = null;
   S.lastWrittenBrightness = null;
@@ -1924,6 +1953,108 @@ let writeRev = 0;
 let boostFailAt = 0;
 let boostFailToastShown = false;
 
+/**
+ * 5.1.2: manuel müdahale sonrası aynı tarayıcı medya oturumunda reboost
+ * bastırması (exe, küçük harf). Gerçek çıkışta (kanıt bitti / tam ekran ya
+ * da tarayıcı değişti) temizlenir — bkz. `freshBrowserEvidence` çağıranları.
+ */
+let browserBoostSuppressedExe: string | null = null;
+
+/**
+ * 5.1.2 regresyon kalkanı: bastırma gerçek çıkışla temizlenirken, çıkışın
+ * İLK normal (pencere/serbest) turunda parlaklık YAZILMAZ — manuel değer
+ * o turda korunur, sonraki turda otomasyon sorunsuz sürer (15 dk freeze
+ * AÇILMAZ, saygı penceresi kullanılmaz). Yalnız aynı exe için bir tur.
+ */
+let browserExitGraceExe: string | null = null;
+
+function clearBrowserSuppression(normExe: string): void {
+  if (browserBoostSuppressedExe === normExe) {
+    browserBoostSuppressedExe = null;
+    browserExitGraceExe = normExe;
+  }
+}
+
+/**
+ * Backend `browser_video_active` probe'ları JS tarafında SERİdir: backend
+ * eşzamanlı çağrılarda fail-closed davranır, bu yüzden kuyruk üst üste
+ * binmeyi engeller. Her çağıranın sonucu kendi taze sonucudur (bayat paylaşım
+ * yok); hata `false` sayılır, yalnız sıkı `true` kanıttır.
+ */
+let browserProbeChain: Promise<unknown> = Promise.resolve();
+
+export function probeBrowserVideo(exe: string | null): Promise<boolean> {
+  if (!isBrowserVideoExe(exe ?? "")) return Promise.resolve(false);
+  const target = (exe as string).trim().toLowerCase().split(/[\\/]/).pop() ?? "";
+  const run = (): Promise<boolean> =>
+    invoke<boolean>("browser_video_active", { exe: target })
+      .then((v) => v === true)
+      .catch(() => false);
+  const p = browserProbeChain.then(run, run);
+  browserProbeChain = p.then(
+    () => undefined,
+    () => undefined,
+  );
+  return p;
+}
+
+/** Sabit-kip kapısı: global sabit kip ya da bağlı profilin sabit kipi boost açmaz. */
+function browserFixedGate(bound: Profile | null): boolean {
+  return (S.mode === "fixed" && bound === null) || (bound !== null && bound.mode === "fixed");
+}
+
+/**
+ * Tur başında taze kanıt: yalnız opt-in + tam ekran + tam chrome/zen +
+ * allowlist dışı + kilit/duraklatma/sabit yokken probe'a gidilir (pahalı
+ * probe opt-out'ta atlanır). Kanıt `false` ise bastırma temizlenir — bu,
+ * aynı tarayıcıda video bitmesinin gerçek çıkışıdır.
+ */
+async function freshBrowserEvidence(
+  exe: string | null,
+  fullscreen: boolean,
+  bound: Profile | null,
+): Promise<boolean> {
+  const norm = (exe ?? "").trim().toLowerCase();
+  if (
+    !S.gameBright ||
+    S.locked ||
+    isPaused() ||
+    browserFixedGate(bound) ||
+    !fullscreen ||
+    !isBrowserVideoExe(exe ?? "") ||
+    S.allowItems.includes(norm)
+  ) {
+    S.browserVideo = false;
+    return false;
+  }
+  const ev = await probeBrowserVideo(exe);
+  S.browserVideo = ev === true;
+  if (ev !== true) clearBrowserSuppression(norm);
+  return ev === true;
+}
+
+function browserBoostGate(
+  exe: string | null,
+  evidence: unknown,
+  fullscreen: boolean,
+  bound: Profile | null,
+): boolean {
+  const norm = (exe ?? "").trim().toLowerCase();
+  return (
+    browserBoostEligible({
+      optedIn: S.gameBright,
+      evidence,
+      exe,
+      fullscreen,
+      allowlisted: S.allowItems.includes(norm),
+      locked: S.locked || isLockApp(exe),
+      paused: isPaused(),
+      fixed: browserFixedGate(bound),
+      doNotTouch: Date.now() < S.respectUntil,
+    }) && browserBoostSuppressedExe !== norm
+  );
+}
+
 function isLockApp(exe: string | null): boolean {
   return (exe ?? "").toLowerCase() === "lockapp.exe";
 }
@@ -2038,18 +2169,95 @@ async function gameBoostOn(tag: string, exe: string | null): Promise<void> {
 }
 
 /**
+ * 5.1.2: tarayıcı videosu başladı — parlaklığı %100'e al, eski değeri sakla.
+ * Native `gameBoostOn`'dan farkı yalnız kanıt tazeliği: tur başında sorulan
+ * kanıt, `brightness_get` SONRASI bir kez daha sorulur; yazım anında kanıt
+ * kaybolduysa (video durdu/sekme değişti) boost AÇILMAZ. Tüm kapılar ve
+ * `writeRev` her await sonrası yeniden doğrulanır. Sahiplik alanları native
+ * boost ile aynıdır; geri dönüş `reconcileBoostRestore`'dan geçer.
+ */
+async function browserBoostOn(
+  tag: string,
+  exe: string | null,
+  evidence: boolean,
+  bound: Profile | null,
+): Promise<void> {
+  if (S.boostWrote || boostBusy) return;
+  if (!browserBoostGate(exe, evidence, true, bound)) return;
+  const rev = writeRev;
+  let needRestore = false;
+  boostBusy = true;
+  try {
+    const current = await invoke<number>("brightness_get").catch(() => null);
+    if (S.boostWrote || writeRev !== rev || !browserBoostGate(exe, evidence, true, bound)) return;
+    if (!boostStartAllowed(current)) {
+      if (credibleBrightness(current) === 0) {
+        log("tarayıcı videosu: ekran kapalı (okuma 0) — parlaklığa dokunulmadı", "warn");
+      }
+      return;
+    }
+    // Taze kanıt + tam ekran, yazımdan HEMEN önce yeniden doğrulanır.
+    const stillFull = await invoke<boolean>("is_fullscreen").catch(() => false);
+    if (S.boostWrote || writeRev !== rev || !stillFull) return;
+    const fresh = await probeBrowserVideo(exe);
+    if (S.boostWrote || writeRev !== rev) return;
+    if (!fresh || !browserBoostGate(exe, fresh, stillFull === true, bound)) {
+      // Kanıt uçuşta kayboldu: bastırmayı da temizle (gerçek çıkış sayılır).
+      const norm = (exe ?? "").trim().toLowerCase();
+      clearBrowserSuppression(norm);
+      S.browserVideo = false;
+      return;
+    }
+    S.browserVideo = true;
+    if (browserExitGraceExe === (exe ?? "").trim().toLowerCase()) browserExitGraceExe = null;
+    const before = credibleBrightness(current) as number;
+    try {
+      const verified = await invoke<number>("brightness_set", { value: GAME_BOOST_PCT });
+      const applied = credibleBrightness(verified);
+      if (applied === null || applied <= 0) {
+        boostFail(
+          `tarayıcı videosu parlaklığı doğrulanamadı (okunan: ${String(verified)})`,
+          "Parlaklık yazıldı doğrulanamadı; sahiplik kurulmadı.",
+        );
+        return;
+      }
+      if (writeRev !== rev) {
+        log("kullanıcı tarayıcı boost yazımı sırasında parlaklığı değiştirdi — sahiplik kurulmadı", "warn");
+        return;
+      }
+      S.boostWrote = true;
+      S.boostPrev = before;
+      S.lastWrittenBrightness = applied;
+      S.boostExe = exe ?? null;
+      S.boostRestorePending = false;
+      S.lastWritten = { value: applied, at: Date.now() };
+      S.lastAppliedBright = applied;
+      S.brightKnown = true;
+      boostOk();
+      log(`tarayıcı videosu: parlaklık %${before} → %${applied} (${tag})`, "ok");
+      needRestore = boostUserIntent || !S.gameBright;
+    } catch (e) {
+      boostFail("tarayıcı videosu parlaklığı yazılamadı: " + String(e), String(e));
+    }
+  } finally {
+    boostBusy = false;
+    if (needRestore) await consumeBoostIntent("anahtar kapandı");
+  }
+}
+
+/**
  * Oyun/video bitti: saklanan değere dön. Doğrudan yazmaz; kilit/duraklatma/
  * dondurma varsa ERTELER ve `boostRestorePending` bırakır. Kullanıcı anahtarı
  * kapatınca açık niyet ayrıca `boostUserIntent` ile taşınır ve turun güvenli
  * noktasında tüketilir.
  */
-async function gameBoostOff(reason: string): Promise<void> {
+async function gameBoostOff(reason: string, allowOwnFreeze = false): Promise<void> {
   if (!S.boostWrote) {
     S.boostRestorePending = false;
     return;
   }
   S.boostRestorePending = true;
-  await reconcileBoostRestore(reason, false);
+  await reconcileBoostRestore(reason, false, allowOwnFreeze);
 }
 
 /**
@@ -2103,7 +2311,11 @@ async function consumeBoostIntent(reason: string): Promise<void> {
  * - 0 hedefi yalnız 00:00–01:30'da yazılır; önceki değer aynen korunur.
  * - Okuma/yazma hatasında kurtarma verisi korunur; log/toast throttle'lı.
  */
-async function reconcileBoostRestore(reason: string, explicit: boolean): Promise<void> {
+async function reconcileBoostRestore(
+  reason: string,
+  explicit: boolean,
+  allowOwnFreeze = false,
+): Promise<void> {
   if (!S.boostWrote) {
     S.boostRestorePending = false;
     return;
@@ -2115,7 +2327,12 @@ async function reconcileBoostRestore(reason: string, explicit: boolean): Promise
   const ownFreeze =
     S.boostExe !== null &&
     (S.freezeReason ?? "").toLowerCase().includes(S.boostExe.toLowerCase());
-  const freezeBlocks = S.freezeReason !== null && !(explicit && ownFreeze);
+  // 5.1.2: tarayıcı kanıtı bitip aynı tam ekran tarayıcı kalsa bile kendi
+  // boost'umuz geri alınabilmeli (`allowOwnFreeze` yalnız çağıranın o
+  // koşulu doğruladığı tarayıcı-video-bitti yolunda true'dur). Kilit/
+  // duraklatma/OS kilidi/başka dondurma yine erteler.
+  const freezeBlocks =
+    S.freezeReason !== null && !((explicit || allowOwnFreeze) && ownFreeze);
   const pausedNow = isPaused();
   const osLockedNow = isLockApp(S.lastForegroundExe);
   if (S.locked || osLockedNow || pausedNow || freezeBlocks) {
@@ -2159,7 +2376,8 @@ async function reconcileBoostRestore(reason: string, explicit: boolean): Promise
     const ownFreezeAfter =
       S.boostExe !== null &&
       (S.freezeReason ?? "").toLowerCase().includes(S.boostExe.toLowerCase());
-    const freezeBlocksAfter = S.freezeReason !== null && !(explicit && ownFreezeAfter);
+    const freezeBlocksAfter =
+      S.freezeReason !== null && !((explicit || allowOwnFreeze) && ownFreezeAfter);
     if (S.locked || osLockedAfter || pausedAfter || freezeBlocksAfter) {
       boostDefer(
         pausedAfter
@@ -2284,6 +2502,9 @@ async function runTick(reason: TickReason): Promise<void> {
   // v4.0: dondurma bitişini yakalamak için önceki turun nedenini sakla.
   const prevFreeze = S.freezeReason;
   S.freezeReason = null;
+  // 5.1.2: kanıt her tur yeniden sorulur; bu turda sorulmazsa (kilit/
+  // duraklatma/sabit/pencere) flyout eski kanıtı güncel sanmasın.
+  S.browserVideo = false;
   if (paused) {
     // Duraklatma donanım yazmaz: açılmış boost yalnız ERTELENİR, kilit/pause
     // kalkınca güvenli mutabakat yazılır. Explicit measure da yazmaz.
@@ -2316,6 +2537,17 @@ async function runTick(reason: TickReason): Promise<void> {
   // duzeltme v2.2 (madde 12): otomatik kilit iki yönlü — kilit, engelli bir
   // uygulama yüzünden atıldıysa ve o uygulama önden gittiyse kendiliğinden
   // çözülür. Manuel kilit (autoLockExe === null) buradan etkilenmez.
+  // 5.1.2: ön plan bastırılmış exe'den FARKLI bir exe'ye geçtiyse oturum
+  // gerçekten bitti (chrome→zen dahil) — bastırma + çıkış kalkanı temizlenir.
+  if (exe) {
+    const normExe = exe.trim().toLowerCase();
+    if (browserBoostSuppressedExe !== null && browserBoostSuppressedExe !== normExe) {
+      browserBoostSuppressedExe = null;
+    }
+    if (browserExitGraceExe !== null && browserExitGraceExe !== normExe) {
+      browserExitGraceExe = null;
+    }
+  }
   if (S.autoLockExe !== null && exe !== S.autoLockExe) {
     S.autoLockExe = null;
     if (S.locked) {
@@ -2331,7 +2563,17 @@ async function runTick(reason: TickReason): Promise<void> {
     if (S.locked) {
       if (!explicitMeasure) await gameBoostOff("kilit");
     } else if (!explicitMeasure && S.boostWrote) {
-      if (isGenuineMediaApp(exe ?? "")) {
+      const browserOwned =
+        isBrowserVideoExe(S.boostExe ?? "") &&
+        (S.boostExe ?? "").toLowerCase() === (exe ?? "").toLowerCase();
+      let browserStillFull = false;
+      if (browserOwned) {
+        browserStillFull = await invoke<boolean>("is_fullscreen").catch(() => false);
+        if (!browserStillFull) clearBrowserSuppression((exe ?? "").toLowerCase());
+      }
+      if (isGenuineMediaApp(exe ?? "") || (browserOwned && browserStillFull)) {
+        // Sabit kipte yeni boost AÇILMAZ; açık tarayıcı boost'u yalnız aynı
+        // tam ekran tarayıcı sürerken ertelenir, çıkışta aşağıda döner.
         S.boostRestorePending = true;
       } else {
         await gameBoostOff("sabit kip");
@@ -2387,6 +2629,24 @@ async function runTick(reason: TickReason): Promise<void> {
         // Kilitliyken parlaklık yazılmaz: kilit "dokunma" demektir.
         await diskLog(`film otomatik kilit ${exe}`, 0, S.lastAppliedBright, S.appliedKey ?? "-", "-", "-");
         log("otomatik ayar kilitlendi (" + exe + ")", "warn");
+      } else if (isBrowserVideoExe(exe)) {
+        // 5.1.2 blocklist yolu da kapılı: tarayıcı ancak tam ekran + taze
+        // kanıtla boost alır; pencere/F11 donar ama boost almaz. Kanıt
+        // bitince aynı tarayıcı boosted ise bu turda tek güvenli dönüş.
+        const full = await invoke<boolean>("is_fullscreen").catch(() => false);
+        if (!full) clearBrowserSuppression(exe.toLowerCase());
+        const ev = full === true ? await freshBrowserEvidence(exe, true, bound) : false;
+        if (ev) {
+          await browserBoostOn(exe, exe, true, bound);
+        } else if (
+          S.boostWrote &&
+          isBrowserVideoExe(S.boostExe ?? "") &&
+          (S.boostExe ?? "").toLowerCase() === exe.toLowerCase()
+        ) {
+          await gameBoostOff("tarayıcı videosu bitti", true);
+        }
+        await diskLog(`donduruldu uygulama ${exe}`, 0, S.lastAppliedBright, S.appliedKey ?? "-", "-", "-");
+        log("ayar yapılmadı: video/oyun uygulaması önde (" + exe + ")", "warn");
       } else {
         // v2.8: oyun/video önde — parlaklık %100, çıkışta eski değere döner.
         await gameBoostOn(exe, exe);
@@ -2402,11 +2662,29 @@ async function runTick(reason: TickReason): Promise<void> {
       await refresh();
       return;
     }
-    if (await invoke<boolean>("is_fullscreen")) {
+    const foreFullscreen = await invoke<boolean>("is_fullscreen");
+    if (foreFullscreen) {
       if (!exe || !S.allowItems.includes(exe)) {
         const why = "tam ekran" + (exe ? " (" + exe + ")" : "");
-        // v2.8: tam ekran oyun/video — parlaklık %100.
-        await gameBoostOn(exe ?? "tam ekran", exe);
+        if (exe && isBrowserVideoExe(exe)) {
+          // 5.1.2: F11 tek başına boost değil — taze kanıt ister. Kanıt
+          // bitmişse (aynı tam ekran tarayıcı kalsa da) kendi boost'umuz
+          // bu turda tek kez geri alınır; restore sonrası bu yol `return`
+          // ettiği için aynı turda başka yazım onu ezemez.
+          const ev = await freshBrowserEvidence(exe, true, bound);
+          if (ev) {
+            await browserBoostOn(exe, exe, true, bound);
+          } else if (
+            S.boostWrote &&
+            isBrowserVideoExe(S.boostExe ?? "") &&
+            (S.boostExe ?? "").toLowerCase() === exe.toLowerCase()
+          ) {
+            await gameBoostOff("tarayıcı videosu bitti", true);
+          }
+        } else {
+          // v2.8: tam ekran oyun/video — parlaklık %100.
+          await gameBoostOn(exe ?? "tam ekran", exe);
+        }
         await diskLog(`donduruldu ${why}`, 0, S.lastAppliedBright, S.appliedKey ?? "-", "-", "-");
         log("ayar yapılmadı: " + why, "warn");
         S.freezeReason = why;
@@ -2419,6 +2697,23 @@ async function runTick(reason: TickReason): Promise<void> {
     }
     // Buraya geldiysek oyun/video bitti: boost açıksa eski değere dön.
     await gameBoostOff("dondurma bitti");
+    // 5.1.2 regresyon kalkanı: aynı tarayıcı pencereli görünüme geçtiyse ve
+    // bu oturumda manuel bastırma/çıkış kalkanı varsa, BU turun normal
+    // parlaklık yazımı atlanır (manuel değer korunur). Sonraki turda
+    // otomasyon sürer; saygı penceresi AÇILMAZ (15 dk freeze yok).
+    let browserExitGrace = false;
+    if (
+      exe &&
+      isBrowserVideoExe(exe) &&
+      !foreFullscreen &&
+      (browserBoostSuppressedExe === exe.toLowerCase() ||
+        browserExitGraceExe === exe.toLowerCase())
+    ) {
+      clearBrowserSuppression(exe.toLowerCase());
+      browserExitGraceExe = null;
+      browserExitGrace = true;
+      log("tarayıcı pencereye döndü — elle ayarınız bu tur korunuyor, otomasyon sonra sürüyor", "warn");
+    }
     if (prevFreeze && !S.freezeReason) {
       void voiceEvent("resume", { detail: prevFreeze.replace(/^uygulama: /, "").split(" (")[0] });
     }
@@ -2711,7 +3006,7 @@ async function runTick(reason: TickReason): Promise<void> {
     // ---- parlaklık: yumuşak adım, dış müdahale ve ekran kapalı koruması ----
     let wroteBright = false;
     let respected = false;
-    if (!effFixed && !skip && !staleRead) {
+    if (!effFixed && !skip && !staleRead && !browserExitGrace) {
       if (Date.now() < S.respectUntil) {
         // Dış müdahale saygı penceresi: yazma yok, sadece bekle.
         respected = true;
@@ -2814,7 +3109,9 @@ async function runTick(reason: TickReason): Promise<void> {
 
     const note = bound
       ? `bağlı profil ${exe} -> ${bound.name}`
-      : skip
+      : browserExitGrace
+        ? "elle ayar korundu — tarayıcı çıkışı"
+        : skip
         ? `${skip}`
         : respected
           ? "dış müdahale — saygı penceresi"

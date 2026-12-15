@@ -21,8 +21,10 @@
      locked/dayOff/target yoksa o alanlar güncellenmez.
      camFresh=false ise ölçüm yaşı, ölçüm yokluğu veya kamera hatası yazılır.
      freezeReason gerçek nedendir; flyout hem görünür metne hem
-     .fx[data-freeze] etiketine yazar (none|paused|locked|game|app|fullscreen).
+     .fx[data-freeze] etiketine yazar (none|paused|locked|game|app|fullscreen|browser).
      "game" yalnız tanınmış oyun/medya exe'si için; keyfi exe "oyun" sayılmaz.
+     "browser" yalnız `browserVideo` kanıtı varken; "%100" yalnız
+     `browserBoost100` (gerçek sahiplik+onay) ile söylenir.
    Slider sürüklenirken (document.activeElement === slider) ss:state
    yalnız yüzde metnini yazar; slider konumunu ezmez.
    ════════════════════════════════════════════════════════════════════ */
@@ -30,7 +32,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { emit, listen } from "@tauri-apps/api/event";
-import { isGenuineMediaApp } from "./engine";
+import { isBrowserVideoExe, isGenuineMediaApp } from "./engine";
 
 type SsState = {
   brightness?: number | null;
@@ -50,10 +52,15 @@ type SsState = {
   freezeReason?: string | null;
   /** Oyun/video parlaklığı (boost) kullanıcı tarafından açık mı? */
   gameBright?: boolean | null;
+  /** 5.1.2: backend kanıtıyla oynayan tam ekran tarayıcı videosu var mı? */
+  browserVideo?: boolean | null;
+  /** 5.1.2: tarayıcı boost'unu GERÇEKTEN biz yazdık ve onaylandı mı? */
+  browserBoost100?: boolean | null;
 };
 
-/** `.fx[data-freeze]` değerleri; "game" yalnız gerçek medya/oyun içindir. */
-type FreezeKind = "none" | "paused" | "locked" | "game" | "app" | "fullscreen";
+/** `.fx[data-freeze]` değerleri; "game" yalnız gerçek medya/oyun içindir.
+ *  "browser" yalnız kanıtlı tarayıcı videosunda; kanıtsız F11 "fullscreen" kalır. */
+type FreezeKind = "none" | "paused" | "locked" | "game" | "app" | "fullscreen" | "browser";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -90,6 +97,8 @@ let dayOffNow = false; // "Bugün" duraklatması (gece yarısına kadar)
 let lockedNow = false;
 let freezeReason: string | null = null;
 let gameBright = false; // oyun/video %100 boost seçeneği açık mı?
+let browserVideoNow = false; // 5.1.2: kanıtlı tarayıcı videosu var mı?
+let browserBoost100Now = false; // 5.1.2: %100 gerçekten bizden mi (sahiplik+onay)?
 let lastErr = "";
 let errTimer = 0;
 
@@ -148,6 +157,10 @@ function classifyFreeze(): FreezeKind {
   if (!reason) return "none";
   const lower = reason.toLowerCase();
   if (lower.startsWith("ekran kilitli")) return "locked";
+  // 5.1.2: kanıtlı tarayıcı videosu kendi etiketi; kanıtsız F11/engelli
+  // tarayıcı aşağıdaki app/fullscreen sınıflarına düşer (oyun sayılmaz).
+  const anyExe = freezeExe(reason);
+  if (anyExe && isBrowserVideoExe(anyExe) && browserVideoNow) return "browser";
   if (lower.startsWith("tam ekran")) return "fullscreen";
   const exe = reasonExe(reason);
   if (exe) return isGenuineMediaApp(exe) ? "game" : "app";
@@ -165,6 +178,15 @@ function freezeText(kind: FreezeKind): string {
     return /^ekran kilitli/i.test((freezeReason ?? "").trim())
       ? "Ekran kilitli — ayar yapılmıyor."
       : "Kilitli — ayar yapılmıyor.";
+  }
+  if (kind === "browser") {
+    const exe = freezeExe(freezeReason ?? "") ?? "Tarayıcı";
+    // %100 yalnız gerçek sahiplik/onay ile söylenir; kanıt tek başına
+    // "algılandı" der, yazılmamış parlaklığı yazılmış gibi göstermez.
+    if (browserBoost100Now) return `${exe} — tarayıcı videosu; parlaklık %100'e çıkarıldı.`;
+    return gameBright
+      ? `${exe} — tarayıcı videosu algılandı; parlaklık %100'e ayarlanabilir.`
+      : `${exe} — tarayıcı videosu algılandı; ayar yapılmıyor.`;
   }
   if (kind === "game") {
     const exe = reasonExe(freezeReason ?? "") ?? "Oyun/video";
@@ -344,6 +366,8 @@ function applyState(s: SsState): void {
     setToggle(dayOffBtn, s.dayOff);
   }
   if (typeof s.gameBright === "boolean") gameBright = s.gameBright;
+  if (typeof s.browserVideo === "boolean") browserVideoNow = s.browserVideo;
+  if (typeof s.browserBoost100 === "boolean") browserBoost100Now = s.browserBoost100;
   if (typeof s.hdr === "boolean") hdrEl.hidden = !s.hdr;
   // Alan yoksa eski neden korunur; açıkça null gelirse dondurma bitti demektir.
   if (s.freezeReason !== undefined) {

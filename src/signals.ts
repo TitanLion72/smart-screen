@@ -33,6 +33,10 @@ export interface Signal {
   idleBucket: number;
   /** Windows kilit ekranı önde mi. */
   locked: boolean;
+  /** 5.1.2: aynı pencerede oynayan tarayıcı videosu kanıtı (backend probe).
+   *  `undefined` = sorulmadı → `false` sayılır; değişim karşılaştırması
+   *  normalize eder, böylece alan eklenmemiş eski sinyaller sahte tick üretmez. */
+  browserVideo?: boolean;
 }
 
 /**
@@ -118,6 +122,9 @@ export function signalChanged(prev: Signal | null, next: Signal): boolean {
     prev.exe !== next.exe ||
     prev.fullscreen !== next.fullscreen ||
     prev.idleBucket !== next.idleBucket ||
-    prev.locked !== next.locked
+    prev.locked !== next.locked ||
+    // Aynı exe/pencere içinde playing→stopped (ya da tersi) de tick ister;
+    // undefined yanlışlıkla true'dan farklı SIFIR fark üretmesin diye normalize.
+    (prev.browserVideo === true) !== (next.browserVideo === true)
   );
 }

@@ -55,6 +55,20 @@ test("tam ekran değişimi yakalanır (oyunda Alt+Enter)", () => {
   assert.equal(signalChanged({ ...base, fullscreen: true }, base), true);
 });
 
+test("aynı pencerede tarayıcı videosu kanıtı değişimi yakalanır", () => {
+  const playing = { ...base, exe: "chrome.exe", fullscreen: true, browserVideo: true };
+  const stopped = { ...base, exe: "chrome.exe", fullscreen: true, browserVideo: false };
+  assert.equal(signalChanged(playing, stopped), true, "playing→stopped aynı exe/tam ekranda tick");
+  assert.equal(signalChanged(stopped, playing), true, "stopped→playing tick");
+  assert.equal(signalChanged(stopped, { ...stopped }), false, "aynı kanıt tick değil");
+  assert.equal(
+    signalChanged({ ...stopped, browserVideo: undefined }, stopped),
+    false,
+    "undefined kanıt false sayılır (sahte değişim yok)",
+  );
+  assert.equal(signalChanged(playing, { ...playing, browserVideo: undefined }), true);
+});
+
 test("kilit değişimi yakalanır", () => {
   assert.equal(signalChanged(base, { ...base, locked: true }), true);
 });

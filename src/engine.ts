@@ -452,6 +452,55 @@ export function isGenuineMediaApp(exe: string): boolean {
   return MEDIA_APPS.has(name) || GAME_APPS.has(name);
 }
 
+// ---------- 5.1.2: tarayıcı tam ekran videosu (saf) ----------
+
+/**
+ * Boost'a aday tarayıcı exe'leri (dosya adı, küçük harf). Bilerek
+ * `isGenuineMediaApp`'e GİRMEZLER: tarayıcı genel medya sayılmaz; yalnız
+ * backend'in taze GSMTC kanıtı (`browser_video_active === true`) ile
+ * tam ekrandayken boost alabilirler. Sıradan F11 boost almaz.
+ */
+const BROWSER_VIDEO_APPS = new Set(["chrome.exe", "zen.exe"]);
+
+/** Exe tam olarak chrome.exe / zen.exe mi? (yol öneki kırpılır, kayıt duyarsız) */
+export function isBrowserVideoExe(exe: string): boolean {
+  if (typeof exe !== "string") return false;
+  const name = exe.trim().toLowerCase().split(/[\\/]/).pop() ?? "";
+  return BROWSER_VIDEO_APPS.has(name);
+}
+
+export interface BrowserBoostInput {
+  optedIn: boolean;
+  /** Backend kanıtı; yalnız sıkı `true` sayılır (hata/truthy string değil). */
+  evidence: unknown;
+  exe: string | null;
+  fullscreen: boolean;
+  allowlisted: boolean;
+  locked: boolean;
+  paused: boolean;
+  fixed: boolean;
+  doNotTouch: boolean;
+}
+
+/**
+ * Tarayıcı videosu boost kapısı (saf). Hepsi aynı anda gerekli:
+ * opt-in + sıkı kanıt + tam olarak chrome/zen + tam ekran + allowlist'te
+ * değil + kilit/duraklatma/sabit yok + saygı penceresi kapalı değil.
+ */
+export function browserBoostEligible(i: BrowserBoostInput): boolean {
+  return (
+    i.optedIn &&
+    i.evidence === true &&
+    isBrowserVideoExe(i.exe ?? "") &&
+    i.fullscreen &&
+    !i.allowlisted &&
+    !i.locked &&
+    !i.paused &&
+    !i.fixed &&
+    !i.doNotTouch
+  );
+}
+
 // ---------- v5.1/F2: boost uygunlugu + guvenli geri donus ----------
 
 /**
