@@ -635,7 +635,7 @@ function scheduleStateEmit(): void {
       browserBoost100:
         S.boostWrote &&
         isBrowserVideoExe(S.boostExe ?? "") &&
-        (S.lastWrittenBrightness ?? 0) >= 99,
+        S.lastWrittenBrightness === 100,
       dayOff: S.pauseKind === "day" && pauseActive(S.pauseUntil, Date.now()),
       // v3.4/C2: tepsi menüsündeki sarılaştırma işaretleri bu alanlardan
       // beslenir. Alan yoksa tepsi işarete dokunmaz — yalan söylemesin.
@@ -1763,9 +1763,12 @@ export function noteExternalBrightness(value: number): void {
   // Bekleyen okuma sırasında gelirse de geçerli: `writeRev` yukarıda arttı,
   // uçuşan boost probe/writeRev kapısından zaten geçemez; bu bastırma bir
   // sonraki turda da korur.
+  const foreNorm = (S.lastForegroundExe ?? "").trim().toLowerCase();
+  const foreBase = foreNorm.split(/[\\/]/).pop() ?? "";
   const browserSessionExe = isBrowserVideoExe(S.boostExe ?? "")
     ? (S.boostExe as string)
-    : S.browserVideo && isBrowserVideoExe(S.lastForegroundExe ?? "")
+    : isBrowserVideoExe(foreNorm) &&
+        (S.browserVideo || browserProbePendingExe === foreBase)
       ? (S.lastForegroundExe as string)
       : null;
   if (browserSessionExe !== null) {
@@ -1983,18 +1986,30 @@ function clearBrowserSuppression(normExe: string): void {
  */
 let browserProbeChain: Promise<unknown> = Promise.resolve();
 
+/**
+ * Uçuşan probe'un hedef exe'si. Tur probe'u (`freshBrowserEvidence`) henüz
+ * dönmeden `S.browserVideo` false kaldığı için manuel bastırma bunu da
+ * görür: probe beklerken gelen `noteExternalBrightness` aynı oturumu
+ * bastırır — kanıt sonra true dönse bile boost açılmaz. Hem tur hem watch
+ * probe'u aynı `probeBrowserVideo`'dan geçtiği için ikisi de kapsanır.
+ */
+let browserProbePendingExe: string | null = null;
+let browserProbeSeq = 0;
+
 export function probeBrowserVideo(exe: string | null): Promise<boolean> {
   if (!isBrowserVideoExe(exe ?? "")) return Promise.resolve(false);
   const target = (exe as string).trim().toLowerCase().split(/[\\/]/).pop() ?? "";
+  const mine = ++browserProbeSeq;
+  browserProbePendingExe = target;
+  const clearPending = (): void => {
+    if (browserProbeSeq === mine) browserProbePendingExe = null;
+  };
   const run = (): Promise<boolean> =>
     invoke<boolean>("browser_video_active", { exe: target })
       .then((v) => v === true)
       .catch(() => false);
   const p = browserProbeChain.then(run, run);
-  browserProbeChain = p.then(
-    () => undefined,
-    () => undefined,
-  );
+  browserProbeChain = p.then(clearPending, clearPending);
   return p;
 }
 
@@ -2027,7 +2042,14 @@ async function freshBrowserEvidence(
     S.browserVideo = false;
     return false;
   }
+  // Probe öncesi revizyon: beklerken manuel yazım olduysa kanıt bayattır —
+  // true dönse bile bu turda boost'a kanıt sayılmaz (bastırma ayrıca işler).
+  const revBeforeProbe = writeRev;
   const ev = await probeBrowserVideo(exe);
+  if (writeRev !== revBeforeProbe) {
+    S.browserVideo = false;
+    return false;
+  }
   S.browserVideo = ev === true;
   if (ev !== true) clearBrowserSuppression(norm);
   return ev === true;
@@ -2182,7 +2204,25 @@ async function browserBoostOn(
   evidence: boolean,
   bound: Profile | null,
 ): Promise<void> {
-  if (S.boostWrote || boostBusy) return;
+  if (boostBusy) return;
+  if (S.boostWrote) {
+    // Sahiplik aktarımı: boost'lu chrome'da video sürerken ön plan zen'e
+    // geçtiyse ve zen de kanıtlı oynuyorsa sahiplik yeni tarayıcıya geçer;
+    // orijinal değer aynı kalır, ikinci yazım yapılmaz. Aksi halde dönüş
+    // `boostExe === exe` kapısına takılıp %100 asılı kalırdı.
+    const owner = (S.boostExe ?? "").trim().toLowerCase();
+    const target = (exe ?? "").trim().toLowerCase();
+    if (
+      owner !== target &&
+      isBrowserVideoExe(owner) &&
+      isBrowserVideoExe(target) &&
+      browserBoostGate(exe, evidence, true, bound)
+    ) {
+      S.boostExe = exe ?? null;
+      log(`tarayıcı videosu: sahiplik ${owner} → ${target} aktarıldı (değer aynı)`, "ok");
+    }
+    return;
+  }
   if (!browserBoostGate(exe, evidence, true, bound)) return;
   const rev = writeRev;
   let needRestore = false;
@@ -2641,7 +2681,7 @@ async function runTick(reason: TickReason): Promise<void> {
         } else if (
           S.boostWrote &&
           isBrowserVideoExe(S.boostExe ?? "") &&
-          (S.boostExe ?? "").toLowerCase() === exe.toLowerCase()
+          isBrowserVideoExe(exe)
         ) {
           await gameBoostOff("tarayıcı videosu bitti", true);
         }
@@ -2677,7 +2717,7 @@ async function runTick(reason: TickReason): Promise<void> {
           } else if (
             S.boostWrote &&
             isBrowserVideoExe(S.boostExe ?? "") &&
-            (S.boostExe ?? "").toLowerCase() === exe.toLowerCase()
+            isBrowserVideoExe(exe)
           ) {
             await gameBoostOff("tarayıcı videosu bitti", true);
           }

@@ -912,8 +912,83 @@ test("tarayıcı videosu: F11/oynuyor/manuel/kayıp kanıt/kilit/aralık senaryo
     sets = await tick();
     assert.deepEqual(sets, [42], "saygı kalkınca tek geri dönüş, yine ezme yok");
 
+    // 14f) REGRESYON: chrome→zen aktarımı boost sırasında. Sahiplik yeni
+    // tarayıcıya geçer; zen durunca orijinal değer TEK kez döner.
+    reset();
+    state.foreExe = "chrome.exe"; state.fullscreen = true; state.browserValue = true;
+    state.brightGetValue = 50;
+    sets = await tick();
+    assert.deepEqual(sets, [100]);
+    assert.equal(mod.S.boostExe, "chrome.exe");
+    state.foreExe = "zen.exe"; state.brightGetValue = 100;
+    sets = await tick();
+    assert.deepEqual(sets, [], "aktarımda ikinci yazım yok");
+    assert.equal(mod.S.boostWrote, true);
+    assert.equal(mod.S.boostExe, "zen.exe", "sahiplik öndeki tarayıcıya aktarılır");
+    assert.equal(mod.S.boostPrev, 50, "orijinal değer korunur");
+    state.browserValue = false; // zen tam ekranda durdu
+    sets = await tick();
+    assert.deepEqual(sets, [50], "zen durunca orijinal değer bir kez döner");
+    assert.equal(mod.S.boostWrote, false);
+    sets = await tick();
+    assert.deepEqual(sets, [], "geri dönüş tekrarlanmaz");
+
+    // 14f2) Chrome oynuyor → Zen tam ekran F11 (videosuz): yine güvenli dönüş.
+    reset();
+    state.foreExe = "chrome.exe"; state.fullscreen = true; state.browserValue = true;
+    state.brightGetValue = 50;
+    sets = await tick();
+    assert.deepEqual(sets, [100]);
+    state.foreExe = "zen.exe"; state.browserValue = false; state.brightGetValue = 100;
+    sets = await tick();
+    assert.deepEqual(sets, [50], "zen F11 videosuzken de boost geri alınır");
+    assert.equal(mod.S.boostWrote, false);
+
+    // 14g) REGRESYON: tur probe'u BEKLERKEN manuel müdahale. Kanıt true
+    // dönse bile o turda ve sonraki aynı-oturum turlarında boost YOK.
+    reset();
+    state.browserPending.length = 0;
+    state.foreExe = "chrome.exe"; state.fullscreen = true; state.browserValue = true;
+    state.brightGetValue = 66; state.browserHold = true;
+    const pendingTick = mod.tick("tur");
+    await until(() => state.browserPending.length === 1);
+    mod.noteExternalBrightness(66);
+    state.browserHold = false;
+    state.browserPending[0].resolve(true);
+    await pendingTick;
+    assert.deepEqual(state.brightSets, [], "bekleyen probe sırasında manuel: boost yazılmaz");
+    assert.equal(mod.S.boostWrote, false);
+    state.brightSets.length = 0;
+    await mod.tick("tur");
+    assert.ok(!state.brightSets.includes(100), "aynı oturumda reboost yok");
+    state.browserValue = false;
+    await tick(); // oturum bitti: bastırma temizlenir
+    state.browserValue = true; state.brightGetValue = 50;
+    sets = await tick();
+    assert.deepEqual(sets, [100], "oturum bitince yeni oturum boost alır");
+
+    // 14h) Watch probe'u beklerken manuel (aynı pending mekanizması):
+    // probe true dönse de sonraki turda boost yok.
+    reset();
+    state.browserPending.length = 0;
+    mod.S.lastForegroundExe = "chrome.exe";
+    mod.S.browserVideo = false;
+    state.browserHold = true;
+    const watchProbe = mod.probeBrowserVideo("chrome.exe");
+    await until(() => state.browserPending.length === 1);
+    mod.noteExternalBrightness(66);
+    state.browserHold = false;
+    state.browserPending[0].resolve(true);
+    assert.equal(await watchProbe, true);
+    state.foreExe = "chrome.exe"; state.fullscreen = true; state.browserValue = true;
+    state.brightGetValue = 66;
+    sets = await tick();
+    assert.deepEqual(sets, [], "watch probe sırasında manuel: bastırma sonraki turda da geçerli");
+    assert.equal(mod.S.boostWrote, false);
+
     // 15) Probe serileştirme: iki eşzamanlı çağrı üst üste binmez, her biri taze sonuç alır.
     reset();
+    state.browserPending.length = 0;
     state.browserHold = true;
     const p1 = mod.probeBrowserVideo("chrome.exe");
     const p2 = mod.probeBrowserVideo("chrome.exe");
