@@ -84,6 +84,40 @@ Otomatik kurallar:
 - Gece 00:00–01:30 dışında parlaklığı %0'a çekmez.
 - Kilitliyse / "Sabit" moddaysa / oyun-video-PDF açıkken hiçbir şeye dokunmaz.
 
+## Tarayıcıda tam ekran video
+
+**Ayarlar → Oyun ve video → "Oyun/video ya da tarayıcıda tam ekran video
+öndeyken parlaklık %100"** seçeneği bu davranışı açar; **varsayılan kapalı**.
+Açıkken Chrome/Zen'de eklentisiz, Windows medya oturumuna dayalı yaklaşık bir
+kanıt aranır: öndeki pencere tam olarak `chrome.exe` ya da `zen.exe` olmalı,
+monitörü kaplayan tam ekran bir pencere olmalı ve Windows'ta bu pencereye ait,
+oynayan bir medya oturumunun başlığı öndeki sekme başlığıyla (site/tarayıcı
+ekleri ve okunmamış-sayı öneki ayıklandıktan sonra) birebir eşleşmelidir.
+Başlıklar yalnız bellekte karşılaştırılır; sayfa içeriği, görüntü ve ses
+okunmaz, başlık loga ya da webview'a gönderilmez. Kanıt yoksa ya da
+belirsizse yükseltme yapılmaz (fail-closed): başka sekmede/uygulamada oynayan
+video, duraklatılmış oturum, başlık uyumsuzluğu, desteklenmeyen tarayıcı ya
+da oturum ve pencere kimliği eşleşmemesi yükseltme almaz.
+
+- **Müzik/bilinmeyen tür:** Medya türü `Music` ya da `Unknown` bildiren
+  oturumlar yalnız başlık birebir eşleşmesine ek olarak sıkı site
+  korroborasyonu varsa geçer: sekme ya da oturum başlığında ayraçla ayrılmış
+  bir bölümün tam olarak **YouTube, Netflix, Vimeo ya da Twitch** olması
+  gerekir ("YouTube hakkında" gibi gevşek geçişler yetmez). YouTube Music
+  her durumda reddedilir; başlık tek başına hiçbir zaman yeterli değildir.
+- **F11 belirsizliği:** Sıradan F11 (oynayan eşleşen video olmayan sayfa)
+  yükseltme almaz. Ancak aynı sekmede video zaten oynarken F11 ile tam
+  ekrana geçilirse, Windows bu durumu oynatıcının kendi tam ekranından
+  ayıramaz; iki durum da "monitörü kaplayan pencere + oynayan eşleşen
+  oturum" görünür. Bu yüzden tam ekranın F11 mü yoksa oynatıcının tam
+  ekranı mı olduğu kesin söylenemez — algılama yaklaşık bir sinyaldir.
+- **Elle değişiklik korunur:** Oynatma sırasında parlaklığı elle
+  değiştirirsen aynı oturumda %100 yeniden yazılmaz. Çıkış turunda da elle
+  değer; ne eski değere dönüş yazımı ne de o turun olağan otomatik adımı
+  tarafından ezilir. Bastırma çıkışta temizlenir ve normal otomasyon
+  bir sonraki turda kaldığı yerden devam eder. Elle değişiklik yoksa
+  çıkışta boost öncesi değer bir kez geri yazılır.
+
 ## Ekran sarılığı (otomatik)
 
 Sarılık iki sinyalle sürülür: **saat** ve **kameranın ölçtüğü ışık** (parlaklık +

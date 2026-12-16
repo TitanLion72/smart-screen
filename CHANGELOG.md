@@ -15,6 +15,33 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) izler.
 
 _(henüz yayınlanmadı)_
 
+## [5.1.2] - 2026-12-16
+
+### Added
+- **Tarayıcıda tam ekran video.** "Oyun/video ya da tarayıcıda tam ekran
+  video öndeyken parlaklık %100" seçeneği (varsayılan kapalı) açıkken
+  Chrome/Zen'de eklentisiz Windows medya oturumu kanıtı aranır: öndeki tam
+  ekran pencere tam olarak `chrome.exe`/`zen.exe` olmalı, oynayan medya
+  oturumu pencereyle eşleşmeli ve oturum başlığı öndeki sekme başlığıyla
+  birebir eşleşmelidir. Başlık yalnız bellekte karşılaştırılır.
+- **Belirsiz oturumda yükseltme yok.** Desteklenmeyen ya da belirsiz medya
+  oturumu, duraklatılmış/durmuş oynatma, başka sekmede çalan video ve başlık
+  uyumsuzluğu fail-closed reddedilir. Sıradan F11 yükseltme almaz; ancak
+  aynı sekmede video oynarken F11 kullanılırsa oynatıcının kendi tam
+  ekranından Windows sinyaliyle ayrılamaz, bu yaklaşık sinyalin bilinen
+  sınırıdır.
+- **Müzik/bilinmeyen türde sıkı korroborasyon.** Tür `Music` ya da
+  `Unknown` ise birebir başlık eşleşmesine ek olarak başlık bölümünün tam
+  olarak YouTube, Netflix, Vimeo ya da Twitch olması gerekir; YouTube Music
+  her durumda reddedilir.
+
+### Fixed
+- **Elle parlaklık oynatma ve çıkış turunda korunur.** Boost sırasında elle
+  yapılan değişiklik aynı oturumda yeniden %100 yapılmaz; pencereye/video
+  çıkış turunda da ne geri dönüş ne olağan adım bu değeri ezmez. Bastırma
+  çıkışta temizlenir ve normal otomasyon bir sonraki turda devam eder.
+  Elle değişiklik yoksa çıkışta boost öncesi değer bir kez geri yazılır.
+
 ## [5.1.1] - 2026-12-15
 
 ### Changed
