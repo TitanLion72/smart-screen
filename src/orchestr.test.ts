@@ -225,7 +225,9 @@ export const invoke = (cmd, args) => globalThis.__ssInvokeById[id](cmd, args);\n
     logLevel: "silent",
     appType: "custom",
     configFile: false,
-    server: { middlewareMode: true },
+    // Test yalnız ssrLoadModule kullanır; repo geneli watcher (target/ dahil)
+    // tam paketi yavaşlatıyordu — izleyici kapalı.
+    server: { middlewareMode: true, watch: null },
     ssr: { noExternal: true },
     plugins: [mockPlugin(dir)],
   });
@@ -985,6 +987,33 @@ test("tarayıcı videosu: F11/oynuyor/manuel/kayıp kanıt/kilit/aralık senaryo
     sets = await tick();
     assert.deepEqual(sets, [], "watch probe sırasında manuel: bastırma sonraki turda da geçerli");
     assert.equal(mod.S.boostWrote, false);
+
+    // 14i) REGRESYON FIRST_WATCH: ön plan BAYAT (notepad.exe) iken watch
+    // chrome probe'u başlar; manuel 66 gelir, probe true döner; ilk tick
+    // chrome oynuyor — %100 YAZILMAMALI (pending hedef bastırmalı).
+    reset();
+    state.browserPending.length = 0;
+    mod.S.lastForegroundExe = "notepad.exe"; // bayat ön plan (watch henüz tick görmedi)
+    mod.S.browserVideo = false;
+    state.browserHold = true;
+    const firstWatch = mod.probeBrowserVideo("chrome.exe");
+    await until(() => state.browserPending.length === 1);
+    mod.noteExternalBrightness(66);
+    state.browserHold = false;
+    state.browserPending[0].resolve(true);
+    assert.equal(await firstWatch, true);
+    state.foreExe = "chrome.exe"; state.fullscreen = true; state.browserValue = true;
+    state.brightGetValue = 66;
+    sets = await tick();
+    assert.deepEqual(sets, [], "bayat ön plan + pending watch manueli: ilk tick boost yazmaz");
+    assert.equal(mod.S.boostWrote, false);
+    sets = await tick();
+    assert.deepEqual(sets, [], "aynı oturumda reboost yok");
+    state.browserValue = false;
+    await tick(); // oturum bitti
+    state.browserValue = true; state.brightGetValue = 50;
+    sets = await tick();
+    assert.deepEqual(sets, [100], "yeni oturumda boost yine alır");
 
     // 15) Probe serileştirme: iki eşzamanlı çağrı üst üste binmez, her biri taze sonuç alır.
     reset();

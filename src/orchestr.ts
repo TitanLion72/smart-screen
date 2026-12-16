@@ -1764,13 +1764,18 @@ export function noteExternalBrightness(value: number): void {
   // uçuşan boost probe/writeRev kapısından zaten geçemez; bu bastırma bir
   // sonraki turda da korur.
   const foreNorm = (S.lastForegroundExe ?? "").trim().toLowerCase();
-  const foreBase = foreNorm.split(/[\\/]/).pop() ?? "";
-  const browserSessionExe = isBrowserVideoExe(S.boostExe ?? "")
-    ? (S.boostExe as string)
-    : isBrowserVideoExe(foreNorm) &&
-        (S.browserVideo || browserProbePendingExe === foreBase)
-      ? (S.lastForegroundExe as string)
-      : null;
+  // Pending probe hedefi ÖNCE gelir: ilk watch probe'u sırasında ön plan
+  // hâlâ eski (ör. notepad.exe) görünebilir; bastırma, probe'un sorduğu
+  // tarayıcıya yazılır — yoksa ilk tick o tarayıcıda manueli ezerdi.
+  // Eski boost sahibi (boostExe) ve kanıtlı ön plan tarayıcısı yedeklerdir.
+  const browserSessionExe =
+    browserProbePendingExe !== null
+      ? browserProbePendingExe
+      : isBrowserVideoExe(S.boostExe ?? "")
+        ? (S.boostExe as string)
+        : S.browserVideo && isBrowserVideoExe(foreNorm)
+          ? (S.lastForegroundExe as string)
+          : null;
   if (browserSessionExe !== null) {
     browserBoostSuppressedExe = browserSessionExe.toLowerCase();
   }

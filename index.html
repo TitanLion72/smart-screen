@@ -285,7 +285,7 @@
   #theme-picker    | div.chips  | güvenli OpenCode tema çipleri (JS üretir) | çip click → pickTheme(); .active = appliedKey
   #appearance-box  | div.panel-box | Ayarlar > Görünüm (Gelişmiş dışında) | yoğunluk, kadran modu, Windows/uygulama temaları
 
-  #game-bright     | button.switch | "Oyun/video öndeyken parlaklık %100" | bindSwitch; varsayılan açık; kilit ekranında uygulanmaz
+  #game-bright     | button.switch | "Oyun/video ya da tarayıcıda tam ekran video öndeyken parlaklık %100" | bindSwitch; varsayılan kapalı; kilit ekranında uygulanmaz
   #app-theme-system| button.switch | "Windows teması" (Explorer/Başlat) | bindSwitch; açınca ss:appThemeSystem="1" + appearance_apply(mode,["system"]); kapatınca "0" (geri yazma yok)
   #app-theme-system-note | div.hint | Windows teması açıklaması      | statik metin
   #app-list        | div.app-list | algılanan uygulama satırları (JS üretir) | role="group" aria-live="polite"; .app-row satırları; boşken .hint "Algılanan uygulama yok"
@@ -906,7 +906,7 @@
 <div class="panel-box" id="game-box"><div class="box-title">Oyun ve video</div>
                 <div class="switch-line">
                   <span>Oyun/video ya da tarayıcıda tam ekran video öndeyken parlaklık %100</span>
-                  <button id="game-bright" class="switch" type="button" role="switch" aria-checked="true"><span class="knob"></span></button>
+                  <button id="game-bright" class="switch" type="button" role="switch" aria-checked="false"><span class="knob"></span></button>
                 </div>
                 <div class="hint">Tanınmış oyun ya da video uygulaması öndeyken ekran tam parlaklığa çıkar; çıkınca eski değere döner. Chrome/Zen'de de yalnız tam ekranda gerçekten video oynarken (Windows medya oturumu algılanırsa) aynı olur; sıradan F11, PDF ve pencere içi video yükseltme almaz. Windows medya desteği yaklaşık bir sinyaldir — desteklenmeyen ya da belirsiz oturumda yükseltme yapılmaz. Kilit ekranında uygulanmaz; elle değiştirdiğin parlaklık aynı oturumda geri alınmaz.</div>
               </div>
